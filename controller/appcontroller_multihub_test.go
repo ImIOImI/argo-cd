@@ -1732,3 +1732,121 @@ func TestMultihubWatchingHubStillManagesItsOwnCluster(t *testing.T) {
 	ok, _ = f.ctrl.multihubMayStart(t.Context(), shared)
 	assert.False(t, ok, "shared apps are still gated")
 }
+
+// msPinApp: a multi-source app, a chart and its values (a ref source), both
+// git.
+func msPinApp() *v1alpha1.Application {
+	app := pinTestApp()
+	src := *app.Spec.Source
+	chart := src
+	chart.Helm = &v1alpha1.ApplicationSourceHelm{ValueFiles: []string{"$values/values.yaml"}}
+	values := v1alpha1.ApplicationSource{RepoURL: src.RepoURL, TargetRevision: src.TargetRevision, Ref: "values"}
+	app.Spec.Source = nil
+	app.Spec.Sources = v1alpha1.ApplicationSources{chart, values}
+	return app
+}
+
+var msLookup = map[string]time.Time{"chart1": pinT1, "vals1": pinT1, "chart2": pinT2, "vals2": pinT2}
+
+func (f *multihubPinFixture) useSourceLookup() {
+	f.ctrl.multihubSourceCommitTime = func(_ context.Context, _ *v1alpha1.Application, _ string, revision string) (time.Time, error) {
+		if ts, ok := msLookup[revision]; ok {
+			return ts, nil
+		}
+		return time.Time{}, errors.New("unknown revision " + revision)
+	}
+}
+
+func (f *multihubPinFixture) pinsFromHubA(t *testing.T, revisions ...string) {
+	t.Helper()
+	server, key := f.target(t)
+	var cands []multihub.Candidate
+	for _, r := range revisions {
+		cands = append(cands, multihub.Candidate{Revision: r, CommitTime: msLookup[r]})
+	}
+	_, err := f.hubA.AgreeRevisions(t.Context(), server, key, cands)
+	require.NoError(t, err)
+}
+
+func TestMultihubPinRevisionsStaleHubAdoptsThePins(t *testing.T) {
+	app := msPinApp()
+	f := newMultihubPinFixture(t, &fakeData{apps: []runtime.Object{app, &defaultProj}}, app)
+	f.useSourceLookup()
+	f.pinsFromHubA(t, "chart1", "vals2") // hub-a saw a newer values commit
+
+	got, recompare := f.ctrl.multihubPinRevisions(t.Context(), app, []string{"chart1", "vals1"})
+
+	assert.Equal(t, []string{"chart1", "vals2"}, got)
+	assert.True(t, recompare)
+}
+
+func TestMultihubPinRevisionsFirstHubPinsAndNewerHubAdvances(t *testing.T) {
+	app := msPinApp()
+	f := newMultihubPinFixture(t, &fakeData{apps: []runtime.Object{app, &defaultProj}}, app)
+	f.useSourceLookup()
+
+	got, recompare := f.ctrl.multihubPinRevisions(t.Context(), app, []string{"chart1", "vals1"})
+	assert.Equal(t, []string{"chart1", "vals1"}, got)
+	assert.False(t, recompare)
+
+	got, recompare = f.ctrl.multihubPinRevisions(t.Context(), app, []string{"chart2", "vals2"})
+	assert.Equal(t, []string{"chart2", "vals2"}, got)
+	assert.False(t, recompare)
+	server, key := f.target(t)
+	pins, ok, err := f.hubA.CurrentPins(t.Context(), server, key)
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.Equal(t, "chart2", pins[0].Revision)
+	assert.Equal(t, "vals2", pins[1].Revision)
+}
+
+func TestMultihubPinRevisionsPassThrough(t *testing.T) {
+	helmRepo := msPinApp()
+	helmRepo.Spec.Sources[0].Chart = "nginx" // a chart from a Helm repository
+	for name, app := range map[string]*v1alpha1.Application{
+		"single-source":         pinTestApp(),
+		"a Helm-repo source":    helmRepo,
+		"unknown commit (time)": msPinApp(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newMultihubPinFixture(t, &fakeData{apps: []runtime.Object{app, &defaultProj}}, app)
+			f.useSourceLookup()
+			compared := []string{"chart1", "vals1"}
+			if name == "unknown commit (time)" {
+				compared = []string{"chart1", "nope"}
+			}
+			got, recompare := f.ctrl.multihubPinRevisions(t.Context(), app, compared)
+			assert.Equal(t, compared, got)
+			assert.False(t, recompare)
+		})
+	}
+}
+
+// End to end: hub-b's refresh of a multi-source app compares at its own
+// (stale) revisions, sees newer pins, and compares again at them.
+func TestMultihubRefreshComparesMultiSourceAppsAtThePins(t *testing.T) {
+	app := msPinApp()
+	var requested [][]string
+	data := &fakeData{
+		apps: []runtime.Object{app, &defaultProj},
+		manifestResponses: []*apiclient.ManifestResponse{
+			{Manifests: []string{}, Namespace: test.FakeDestNamespace, Server: test.FakeClusterURL, Revision: "chart1"},
+			{Manifests: []string{}, Namespace: test.FakeDestNamespace, Server: test.FakeClusterURL, Revision: "vals1"},
+			{Manifests: []string{}, Namespace: test.FakeDestNamespace, Server: test.FakeClusterURL, Revision: "chart1"},
+			{Manifests: []string{}, Namespace: test.FakeDestNamespace, Server: test.FakeClusterURL, Revision: "vals2"},
+		},
+		managedLiveObjs: map[kube.ResourceKey]*unstructured.Unstructured{},
+		onGenerateManifest: func(req *apiclient.ManifestRequest) {
+			requested = append(requested, []string{req.Revision})
+		},
+	}
+	f := newMultihubPinFixture(t, data, app)
+	f.useSourceLookup()
+	f.pinsFromHubA(t, "chart1", "vals2")
+
+	f.refresh(t, app, CompareWithLatest)
+
+	updated, err := f.ctrl.applicationClientset.ArgoprojV1alpha1().Applications(app.Namespace).Get(t.Context(), app.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"chart1", "vals2"}, updated.Status.Sync.Revisions, "compared again at the pinned set")
+}

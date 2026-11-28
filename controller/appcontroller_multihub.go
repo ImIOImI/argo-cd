@@ -962,3 +962,13 @@ func (ctrl *ApplicationController) multihubMayStart(ctx context.Context, app *ap
 	}
 	return true, ""
 }
+
+// multihubPinRevisions agrees a multi-source app's compared revisions (one
+// per source, ref sources included) with the other hubs (C1, per source).
+// It returns the revisions to use and whether they differ from the ones
+// compared, i.e. whether the caller must compare again. It passes them
+// through when coordination is off, the app isn't multi-source, a source
+// isn't git, or the pins can't be agreed (behave like a single hub).
+func (ctrl *ApplicationController) multihubPinRevisions(ctx context.Context, app *appv1.Application, compared []string) ([]string, bool) {
+	return compared, false
+}
