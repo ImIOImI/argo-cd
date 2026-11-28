@@ -17,7 +17,9 @@ metadata:
   name: lab-ms
   namespace: argocd
   annotations:
-    argocd.argoproj.io/manifest-generate-paths: .
+    # Both the chart's own path and the values path (absolute, from the repo
+    # root): with only ".", a values-only commit looks like no change.
+    argocd.argoproj.io/manifest-generate-paths: .;/hack/multi-hub-lab/ms/values
 spec:
   project: default
   sources:
