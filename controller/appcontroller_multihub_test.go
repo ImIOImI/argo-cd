@@ -1924,3 +1924,41 @@ func TestMultihubMultiSourcePeriodicRefreshComparesWhenRevisionsDifferFromThePin
 	f.ctrl.processAppRefreshQueueItem()
 	assert.Positive(t, *generated)
 }
+
+// C5 for multi-source apps: a rollback sets one revision per source.
+func msOperationFixture(t *testing.T, revisions []string) (*multihubPinFixture, *v1alpha1.Application) {
+	t.Helper()
+	app := msPinApp()
+	app.Operation = &v1alpha1.Operation{Sync: &v1alpha1.SyncOperation{Revisions: revisions}, InitiatedBy: v1alpha1.OperationInitiator{Username: "alice"}}
+	f := newMultihubPinFixture(t, &fakeData{
+		apps:              []runtime.Object{app, &defaultProj},
+		manifestResponses: []*apiclient.ManifestResponse{{Manifests: []string{}}, {Manifests: []string{}}},
+	}, app)
+	return f, app
+}
+
+func TestMultihubMultiSourceRollbackRecordsTheOverride(t *testing.T) {
+	f, app := msOperationFixture(t, []string{"chart0", "vals0"})
+	f.ctrl.processRequestedAppOperation(app)
+	o, ok := f.override(t)
+	require.True(t, ok, "override recorded for a multi-source rollback")
+	assert.Equal(t, "chart0,vals0", o.Revision)
+	assert.Contains(t, o.Reason, "alice")
+}
+
+func TestMultihubMultiSourceSyncToTargetRevisionsClearsTheOverride(t *testing.T) {
+	for name, revisions := range map[string][]string{"none given": nil, "the targetRevisions": {"", ""}} {
+		t.Run(name, func(t *testing.T) {
+			f, app := msOperationFixture(t, revisions)
+			if name == "the targetRevisions" {
+				for i, src := range app.Spec.Sources {
+					app.Operation.Sync.Revisions[i] = src.TargetRevision
+				}
+			}
+			f.hubAOverride(t, "chart0,vals0")
+			f.ctrl.processRequestedAppOperation(app)
+			_, ok := f.override(t)
+			assert.False(t, ok, "cleared")
+		})
+	}
+}
