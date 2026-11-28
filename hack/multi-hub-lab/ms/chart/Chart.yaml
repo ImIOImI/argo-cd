@@ -1,0 +1,4 @@
+apiVersion: v2
+name: lab-ms
+description: The lab's multi-source app (chart here, values in ../values, joined with a ref source).
+version: 0.1.0

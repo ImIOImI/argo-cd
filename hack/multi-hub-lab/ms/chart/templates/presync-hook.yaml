@@ -1,0 +1,18 @@
+# One Job per hook run, as in the single-source lab app.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: lab-ms-presync-
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  ttlSecondsAfterFinished: 86400
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: hook
+          image: busybox:1.36
+          command: ["sh", "-c", "echo presync; sleep {{ .Values.hookSleep }}"]
