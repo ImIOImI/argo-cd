@@ -1,4 +1,4 @@
 # The multi-source app's values, a separate source from the chart.
 # bump-ms.sh rewrites generation; each push is one commit N -> N+1.
-generation: "2"
+generation: "3"
 hookSleep: 5
