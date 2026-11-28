@@ -1152,6 +1152,9 @@ func (ctrl *ApplicationController) multihubLiveHubs(ctx context.Context, server 
 // definition fingerprint) for a shared app, when a membership is declared
 // (C8). It writes only when the vote changes.
 func (ctrl *ApplicationController) multihubCastPresent(ctx context.Context, app *appv1.Application) {
+	if app.DeletionTimestamp != nil {
+		return // being removed: its vote is "absent" (multihubRemovalGate)
+	}
 	server, key, shared := ctrl.multihubLifecycleScope(ctx, app)
 	if !shared {
 		return
@@ -1216,5 +1219,35 @@ func (ctrl *ApplicationController) multihubLifecycleGate(ctx context.Context, ap
 // removal) or a removal is already recorded. It reports whether to wait,
 // and why. Apps outside lifecycle agreement never wait.
 func (ctrl *ApplicationController) multihubRemovalGate(ctx context.Context, app *appv1.Application) (bool, string) {
+	server, key, shared := ctrl.multihubLifecycleScope(ctx, app)
+	if !shared {
+		return false, ""
+	}
+	if err := ctrl.multihub.CastVote(ctx, server, key, false, ""); err != nil {
+		return true, "can't record this hub's absent vote: " + err.Error()
+	}
+	votes, removed, err := ctrl.multihub.CurrentVotes(ctx, server, key)
+	if err != nil {
+		return true, "can't read the hubs' votes: " + err.Error()
+	}
+	if removed != nil {
+		return false, "" // a quorum already agreed
+	}
+	m, _ := ctrl.multihubMembership.Current()
+	records, ok := ctrl.multihub.HubRecords(server)
+	if !ok {
+		return true, "waiting for the hub records on the destination (membership not yet known)"
+	}
+	resolved, err := m.Resolve(records, time.Now())
+	if err != nil {
+		return true, "can't resolve the hub membership: " + err.Error()
+	}
+	t := multihub.TallyVotes(votes, resolved)
+	if !t.AbsentAgreed {
+		return true, fmt.Sprintf("waiting for a quorum of hubs to agree this app is gone: %d of %d active hubs (quorum %d) see it removed", len(t.Absent), len(resolved.Active), t.Quorum)
+	}
+	if err := ctrl.multihub.MarkRemoved(ctx, server, key); err != nil {
+		return true, "can't record the removal: " + err.Error()
+	}
 	return false, ""
 }

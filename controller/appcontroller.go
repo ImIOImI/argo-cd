@@ -1441,6 +1441,13 @@ func (ctrl *ApplicationController) finalizeApplicationDeletion(ctx context.Conte
 		return fmt.Errorf("cannot apply impersonation: %w", err)
 	}
 
+	// multihub (C8): don't delete anything until a quorum of hubs agrees the
+	// app is gone. The finalizer stays; the next pass looks again.
+	if wait, why := ctrl.multihubRemovalGate(ctx, app); wait {
+		logCtx.Infof("Not deleting application resources yet: %s", why)
+		return nil
+	}
+
 	// Handle PreDelete hooks - run them before any deletion occurs
 	if app.HasPreDeleteFinalizer() {
 		objsMap, err := ctrl.getPermittedAppLiveObjects(destCluster, app, proj, projectClusters)
