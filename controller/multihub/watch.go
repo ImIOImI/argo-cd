@@ -29,6 +29,9 @@ type LeaseView struct {
 	HasRefresh bool
 	Pin        Pin
 	HasPin     bool
+	// Pins: a multi-source app's per-source pins.
+	Pins    []Pin
+	HasPins bool
 }
 
 type leaseWatch struct {
@@ -64,6 +67,9 @@ func (c *Coordinator) Cached(server string, key Key) (LeaseView, bool) {
 	var v LeaseView
 	v.Refresh, v.HasRefresh = RefreshRecordOf(lease)
 	v.Pin, v.HasPin = pinOf(lease)
+	if stored := decodePins(lease.Annotations[AnnotationPinnedRevisions]); len(stored) > 0 {
+		v.Pins, v.HasPins = pinsOf(stored), true
+	}
 	return v, true
 }
 

@@ -618,17 +618,35 @@ func multihubFingerprint(app *appv1.Application, server string) string {
 // (single-source git apps), since a shared result is only valid at the
 // agreed revision.
 func (ctrl *ApplicationController) multihubShareable(app *appv1.Application) bool {
-	if !ctrl.multihub.Enabled() || app.Spec.HasMultipleSources() || app.Spec.Source == nil {
+	if !ctrl.multihub.Enabled() {
 		return false
 	}
-	src := app.Spec.GetSource()
-	return !src.IsHelm() && !src.IsOCI()
+	for _, src := range app.Spec.GetSources() {
+		if src.IsHelm() || src.IsOCI() {
+			return false
+		}
+	}
+	return len(app.Spec.GetSources()) > 0
+}
+
+// multihubSharedRevision is the revision a shared refresh is recorded at:
+// the single source's, or a multi-source app's revisions joined in order
+// ("" if any is unknown).
+func multihubSharedRevision(app *appv1.Application, sync appv1.SyncStatus) string {
+	if !app.Spec.HasMultipleSources() {
+		return sync.Revision
+	}
+	if len(sync.Revisions) != len(app.Spec.Sources) || slices.Contains(sync.Revisions, "") {
+		return ""
+	}
+	return strings.Join(sync.Revisions, ",")
 }
 
 // multihubPublishRefresh publishes this hub's full refresh of app (C7).
 // Failures are logged at debug: the other hub then simply refreshes itself.
 func (ctrl *ApplicationController) multihubPublishRefresh(ctx context.Context, app *appv1.Application, result multihubSharedResult) {
-	if !ctrl.multihubShareable(app) || result.Sync.Revision == "" {
+	revision := multihubSharedRevision(app, result.Sync)
+	if !ctrl.multihubShareable(app) || revision == "" {
 		return
 	}
 	if ok, _ := ctrl.multihubMayStart(ctx, app); !ok {
@@ -638,7 +656,7 @@ func (ctrl *ApplicationController) multihubPublishRefresh(ctx context.Context, a
 	if err == nil {
 		var raw []byte
 		if raw, err = json.Marshal(result); err == nil {
-			_, err = ctrl.multihub.PublishRefresh(ctx, server, key, result.Sync.Revision, multihubFingerprint(app, server), raw)
+			_, err = ctrl.multihub.PublishRefresh(ctx, server, key, revision, multihubFingerprint(app, server), raw)
 		}
 	}
 	if err != nil {
@@ -668,10 +686,19 @@ func (ctrl *ApplicationController) multihubSkipRefresh(ctx context.Context, app 
 	}
 	view, ok := ctrl.multihub.Cached(server, key)
 	rec := view.Refresh
-	if !ok || !view.HasRefresh || !view.HasPin ||
+	pinned, hasPin := view.Pin.Revision, view.HasPin
+	if app.Spec.HasMultipleSources() {
+		hasPin = view.HasPins && len(view.Pins) == len(app.Spec.Sources)
+		revs := make([]string, len(view.Pins))
+		for i, p := range view.Pins {
+			revs[i] = p.Revision
+		}
+		pinned = strings.Join(revs, ",")
+	}
+	if !ok || !view.HasRefresh || !hasPin ||
 		rec.By == ctrl.multihub.HubID() ||
 		time.Since(rec.At) >= ctrl.refreshPeriod() ||
-		rec.Revision != view.Pin.Revision ||
+		rec.Revision != pinned ||
 		rec.Fingerprint != multihubFingerprint(app, server) {
 		return false
 	}
