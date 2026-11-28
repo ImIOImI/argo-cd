@@ -120,3 +120,41 @@ func TestAutoSyncR4UsesTheSpokesLastSyncAcrossHubs(t *testing.T) {
 	require.NotNil(t, got.Operation)
 	assert.NotEmpty(t, got.Operation.Sync.Resources, "drift after hub-a's sync of this revision: self-heal")
 }
+
+// The same R4 sequence for a multi-source app: last synced at
+// [chart1, vals1]; a refresh compared [chart1, vals2] (a values commit)
+// without syncing it.
+func TestAutoSyncR4MultiSourceNewCommitComparedButNotSyncedIsAFullSync(t *testing.T) {
+	app := newFakeApp()
+	src := *app.Spec.Source
+	chart := src
+	chart.Helm = &v1alpha1.ApplicationSourceHelm{ValueFiles: []string{"$values/values.yaml"}}
+	values := v1alpha1.ApplicationSource{RepoURL: src.RepoURL, TargetRevision: src.TargetRevision, Ref: "values"}
+	app.Spec.Source = nil
+	app.Spec.Sources = v1alpha1.ApplicationSources{chart, values}
+	app.Annotations = map[string]string{v1alpha1.AnnotationKeyManifestGeneratePaths: "."}
+	selfHeal := true
+	app.Spec.SyncPolicy.Automated = &v1alpha1.SyncPolicyAutomated{SelfHeal: &selfHeal}
+	finished := metav1.NewTime(time.Now().Add(-time.Hour))
+	app.Status.OperationState = &v1alpha1.OperationState{
+		Operation:  v1alpha1.Operation{Sync: &v1alpha1.SyncOperation{Revisions: []string{"chart1", "vals1"}}},
+		Phase:      common.OperationSucceeded,
+		FinishedAt: &finished,
+		SyncResult: &v1alpha1.SyncOperationResult{Revisions: []string{"chart1", "vals1"}, Sources: app.Spec.Sources},
+	}
+	app.Status.Sync = v1alpha1.SyncStatus{Status: v1alpha1.SyncStatusCodeOutOfSync, Revisions: []string{"chart1", "vals2"}}
+	ctrl := newFakeController(t.Context(), &fakeData{
+		apps:                           []runtime.Object{app, &defaultProj},
+		updateRevisionForPathsResponse: &apiclient.UpdateRevisionForPathsResponse{Changes: true},
+	}, nil)
+	syncStatus := v1alpha1.SyncStatus{Status: v1alpha1.SyncStatusCodeOutOfSync, Revisions: []string{"chart1", "vals2"}}
+	resources := []v1alpha1.ResourceStatus{{Name: "guestbook", Kind: kube.DeploymentKind, Status: v1alpha1.SyncStatusCodeOutOfSync}}
+
+	_, _ = ctrl.autoSync(t.Context(), app, &syncStatus, resources, false)
+
+	got, err := ctrl.applicationClientset.ArgoprojV1alpha1().Applications(test.FakeArgoCDNamespace).Get(t.Context(), app.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.NotNil(t, got.Operation)
+	assert.Equal(t, []string{"chart1", "vals2"}, got.Operation.Sync.Revisions)
+	assert.Empty(t, got.Operation.Sync.Resources, "a full sync (hooks run), not a partial self-heal")
+}
