@@ -1,0 +1,30 @@
+=== C7b hub-c stopped at 2026-11-28T20:12:46; counted 2026-11-28T20:14:46 -> 2026-11-28T20:24:46
+hub-a: full=38 shared=24 apps=13
+  lab-1      full=  3 shared=  2
+  lab-10     full=  2 shared=  3
+  lab-2      full=  2 shared=  3
+  lab-3      full=  0 shared=  5
+  lab-4      full=  3 shared=  2
+  lab-5      full=  3 shared=  1
+  lab-6      full=  4 shared=  0
+  lab-7      full=  4 shared=  1
+  lab-8      full=  4 shared=  1
+  lab-9      full=  1 shared=  4
+  lab-app    full=  4 shared=  1
+  lab-ms     full=  3 shared=  1
+  lab-root   full=  5 shared=  0
+hub-b: full=50 shared=10 apps=13
+  lab-1      full=  4 shared=  0
+  lab-10     full=  5 shared=  0
+  lab-2      full=  6 shared=  0
+  lab-3      full=  4 shared=  0
+  lab-4      full=  4 shared=  1
+  lab-5      full=  3 shared=  2
+  lab-6      full=  2 shared=  2
+  lab-7      full=  4 shared=  1
+  lab-8      full=  3 shared=  0
+  lab-9      full=  4 shared=  0
+  lab-app    full=  3 shared=  3
+  lab-ms     full=  4 shared=  1
+  lab-root   full=  4 shared=  0
+hub-c: full=0 shared=0 apps=0
