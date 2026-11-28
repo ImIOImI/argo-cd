@@ -3197,7 +3197,7 @@ func (ctrl *ApplicationController) autoSync(ctx context.Context, app *appv1.Appl
 	// and parameter overrides are different from our most recent sync operation.
 	// argoproj/argo-cd#27875 (research R4): "no changes" may have been
 	// computed against a revision compared but never synced.
-	if !shouldCompareRevisions && ctrl.changedSinceLastSync(ctx, app, syncStatus.Revision) {
+	if !shouldCompareRevisions && ctrl.changedSinceLastSync(ctx, app, desiredRevisions) {
 		shouldCompareRevisions = true
 	}
 	alreadyAttempted, lastAttemptedRevisions, lastAttemptedPhase := alreadyAttemptedSync(app, desiredRevisions, shouldCompareRevisions)
