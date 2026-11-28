@@ -1152,6 +1152,29 @@ func (ctrl *ApplicationController) multihubLiveHubs(ctx context.Context, server 
 // definition fingerprint) for a shared app, when a membership is declared
 // (C8). It writes only when the vote changes.
 func (ctrl *ApplicationController) multihubCastPresent(ctx context.Context, app *appv1.Application) {
+	server, key, shared := ctrl.multihubLifecycleScope(ctx, app)
+	if !shared {
+		return
+	}
+	if err := ctrl.multihub.CastVote(ctx, server, key, true, multihubFingerprint(app, server)); err != nil {
+		log.WithFields(applog.GetAppLogFields(app)).WithError(err).Debug("multihub: failed to record present vote")
+	}
+}
+
+// multihubLifecycleScope: is app under lifecycle agreement (multihub on, a
+// membership declared, a destination other than this hub's own cluster)?
+func (ctrl *ApplicationController) multihubLifecycleScope(ctx context.Context, app *appv1.Application) (string, multihub.Key, bool) {
+	if !ctrl.multihub.Enabled() {
+		return "", multihub.Key{}, false
+	}
+	if _, declared := ctrl.multihubMembership.Current(); !declared {
+		return "", multihub.Key{}, false
+	}
+	server, key, err := ctrl.multihubTarget(ctx, app)
+	if err != nil || server == multihubSelfServer {
+		return "", multihub.Key{}, false
+	}
+	return server, key, true
 }
 
 // multihubLifecycleGate reports whether app's lifecycle allows syncing it
@@ -1160,5 +1183,29 @@ func (ctrl *ApplicationController) multihubCastPresent(ctx context.Context, app 
 // Apps deploying into this hub's own cluster, and setups without a declared
 // membership, aren't gated.
 func (ctrl *ApplicationController) multihubLifecycleGate(ctx context.Context, app *appv1.Application) (bool, string) {
+	server, key, shared := ctrl.multihubLifecycleScope(ctx, app)
+	if !shared {
+		return true, ""
+	}
+	m, _ := ctrl.multihubMembership.Current()
+	records, ok := ctrl.multihub.HubRecords(server)
+	if !ok {
+		return false, "waiting for the hub records on the destination (membership not yet known)"
+	}
+	resolved, err := m.Resolve(records, time.Now())
+	if err != nil {
+		return false, "can't resolve the hub membership: " + err.Error()
+	}
+	votes, removed, err := ctrl.multihub.CurrentVotes(ctx, server, key)
+	if err != nil {
+		return false, "can't read the hubs' votes: " + err.Error()
+	}
+	if removed != nil {
+		return false, fmt.Sprintf("a quorum of hubs removed this app (recorded by %s at %s)", removed.By, removed.At.Format(time.RFC3339))
+	}
+	t := multihub.TallyVotes(votes, resolved)
+	if !t.PresentAgreed {
+		return false, fmt.Sprintf("waiting for a quorum of hubs to see this app: %d of %d active hubs (quorum %d) see it", len(t.Present), len(resolved.Active), t.Quorum)
+	}
 	return true, ""
 }

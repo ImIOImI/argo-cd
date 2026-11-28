@@ -1733,7 +1733,11 @@ func (ctrl *ApplicationController) processRequestedAppOperation(app *appv1.Appli
 	// multihub: a watching or non-member hub starts no operations. One
 	// already running finishes (that is the drain).
 	if ctrl.multihub.Enabled() && !isOperationInProgress(app) {
-		if ok, why := ctrl.multihubMayStart(ctx, app); !ok {
+		ok, why := ctrl.multihubMayStart(ctx, app)
+		if ok {
+			ok, why = ctrl.multihubLifecycleGate(ctx, app)
+		}
+		if !ok {
 			state = NewOperationState(*app.Operation)
 			state.Phase = synccommon.OperationError
 			state.Message = "Operation not started: " + why
@@ -2446,6 +2450,10 @@ func (ctrl *ApplicationController) processAppRefreshQueueItem() (processNext boo
 	} else {
 		app.Status.Summary = tree.GetSummary(app)
 	}
+
+	// multihub (C8): record that this hub sees the app, before auto-sync
+	// asks whether a quorum does.
+	ctrl.multihubCastPresent(ctx, app)
 
 	// multihub: if another hub died mid-operation, resume its operation here
 	// (same startedAt, so running hooks are adopted). It sets app.Operation,
@@ -3259,6 +3267,10 @@ func (ctrl *ApplicationController) autoSync(ctx context.Context, app *appv1.Appl
 	// declared) auto-sync.
 	if ok, why := ctrl.multihubMayStart(ctx, app); !ok {
 		logCtx.Debugf("Skipping auto-sync: %s", why)
+		return nil, 0
+	}
+	if ok, why := ctrl.multihubLifecycleGate(ctx, app); !ok {
+		logCtx.Infof("Skipping auto-sync: %s", why)
 		return nil, 0
 	}
 
