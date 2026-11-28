@@ -1,0 +1,18 @@
+E5-ms start 2026-11-28T19:24:04
+application.argoproj.io/lab-ms patched
+application.argoproj.io/lab-ms patched
+rolled hub-b back to history id 0 at 19:24:04Z
+--- 19:24:05
+hub-a Synced op=Succeeded by=true
+hub-b Synced op=Running by=lab-rollback
+hub-c Synced op=Succeeded by=true
+spoke generation=3
+override=d98e39693bd57b6488b174fb640dbb83e293c37d,d98e39693bd57b6488b174fb640dbb83e293c37d
+--- 19:24:09
+hub-a OutOfSync op=Succeeded by=true
+hub-b OutOfSync op=Succeeded by=lab-rollback
+hub-c OutOfSync op=Succeeded by=true
+spoke generation=3
+override=d98e39693bd57b6488b174fb640dbb83e293c37d,d98e39693bd57b6488b174fb640dbb83e293c37d
+=== clear: user sync to the targetRevisions on hub-a
+spoke generation=5 override=

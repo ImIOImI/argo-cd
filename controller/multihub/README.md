@@ -14,7 +14,9 @@ Implemented so far:
   offers its resolved revision. The pin only moves to a strictly later
   commit (by commit time, read from the repo-server). A hub that's behind
   compares again at the pin instead of reverting. Not applied to
-  multi-source, helm or OCI apps.
+  Helm-repository or OCI sources. Multi-source apps whose sources are all
+  Git get one pin per source (`multihub.argoproj.io/pinned-revisions`),
+  each advancing independently.
 - **C3, takeover:** the lease holder mirrors its operation state onto the
   same Lease after every pass. If it dies, another hub claims the running
   operation once the lease expires and resumes **the same operation** (same

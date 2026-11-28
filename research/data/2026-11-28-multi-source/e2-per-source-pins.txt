@@ -1,0 +1,9 @@
+=== E2-ms with per-source pins: one values commit at 2026-11-28T18:47:18, 8 min
+hub-a 18:48:26 rev ab8bcc1 full
+hook jobs since 2026-11-28T18:47:18:
+lab-ms-presync--presync-1795891706   2026-11-28T18:48:26Z
+spoke generation: 4
+hub-a pin adopted: 0
+hub-b pin adopted: 1
+hub-c pin adopted: 0
+
