@@ -478,7 +478,7 @@ func (ctrl *ApplicationController) multihubShowState(ctx context.Context, app *a
 // leave it alone.
 func (ctrl *ApplicationController) multihubApplyOverride(ctx context.Context, app *appv1.Application, op *appv1.Operation) error {
 	if !ctrl.multihub.Enabled() || op == nil || op.Sync == nil || op.InitiatedBy.Automated ||
-		op.Sync.DryRun || len(op.Sync.Resources) > 0 || app.Spec.HasMultipleSources() {
+		op.Sync.DryRun || len(op.Sync.Resources) > 0 {
 		return nil
 	}
 	server, key, err := ctrl.multihubTarget(ctx, app)
@@ -489,8 +489,9 @@ func (ctrl *ApplicationController) multihubApplyOverride(ctx context.Context, ap
 	if who == "" {
 		who = "unknown user"
 	}
-	rev, target := op.Sync.Revision, app.Spec.GetSource().TargetRevision
-	if rev == "" || rev == target || (target == "" && rev == "HEAD") {
+	rev, toTarget := multihubOperationRevision(app, op.Sync)
+	target := multihubTargetRevision(app)
+	if toTarget {
 		removed, ok, err := ctrl.multihub.ClearOverride(ctx, server, key)
 		if err != nil {
 			// Not fatal: auto-sync stays paused until the next clear.
@@ -574,7 +575,7 @@ func (ctrl *ApplicationController) multihubOverridden(ctx context.Context, app *
 	}
 	ctrl.multihubReportOverride(ctx, app, multihub.EventOverridden, o, fmt.Sprintf(
 		"Skipping auto-sync: override to %s in place (%s, recorded by %s); sync to %s on any hub to resume automated syncs",
-		o.Revision, o.Reason, o.By, orHEAD(app.Spec.GetSource().TargetRevision)))
+		o.Revision, o.Reason, o.By, orHEAD(multihubTargetRevision(app))))
 	return true
 }
 
@@ -1047,4 +1048,42 @@ func (ctrl *ApplicationController) multihubRepoCommitTimeFor(repoClientset apicl
 		}
 		return md.Date.Time, nil
 	}
+}
+
+// multihubOperationRevision is what a sync operation syncs to (multi-source:
+// the per-source revisions joined), and whether that is each source's own
+// targetRevision (no revision, the targetRevision, or HEAD for an empty one).
+func multihubOperationRevision(app *appv1.Application, sync *appv1.SyncOperation) (string, bool) {
+	toTarget := func(rev, target string) bool {
+		return rev == "" || rev == target || (target == "" && rev == "HEAD")
+	}
+	if !app.Spec.HasMultipleSources() {
+		return sync.Revision, toTarget(sync.Revision, app.Spec.GetSource().TargetRevision)
+	}
+	if len(sync.Revisions) == 0 {
+		return "", true
+	}
+	all := true
+	for i, src := range app.Spec.Sources {
+		r := ""
+		if i < len(sync.Revisions) {
+			r = sync.Revisions[i]
+		}
+		if !toTarget(r, src.TargetRevision) {
+			all = false
+		}
+	}
+	return strings.Join(sync.Revisions, ","), all
+}
+
+// multihubTargetRevision describes the app's target revision(s) for messages.
+func multihubTargetRevision(app *appv1.Application) string {
+	if !app.Spec.HasMultipleSources() {
+		return app.Spec.GetSource().TargetRevision
+	}
+	var t []string
+	for _, src := range app.Spec.Sources {
+		t = append(t, orHEAD(src.TargetRevision))
+	}
+	return strings.Join(t, ",")
 }
