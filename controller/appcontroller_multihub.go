@@ -696,9 +696,25 @@ func (ctrl *ApplicationController) multihubSkipRefresh(ctx context.Context, app 
 		}
 		pinned = strings.Join(revs, ",")
 	}
+	// C7b: with a live hub list naming other hubs too, the app's preferred
+	// hub for this period refreshes; the others accept a result up to 1.5
+	// periods old. A list of just this hub says nothing about the others
+	// (no records yet, or heartbeats failing): plain C7 then.
+	period := ctrl.refreshPeriod()
+	freshness := period
+	if live, known := ctrl.multihubLiveHubs(ctx, server); known && len(live) > 1 && period > 0 {
+		pick := ctrl.multihubPreferred
+		if pick == nil {
+			pick = multihub.PreferredHub
+		}
+		if pick(app.QualifiedName(), time.Now().Unix()/int64(period.Seconds()), live) == ctrl.multihub.HubID() {
+			return false
+		}
+		freshness = period + period/2
+	}
 	if !ok || !view.HasRefresh || !hasPin ||
 		rec.By == ctrl.multihub.HubID() ||
-		time.Since(rec.At) >= ctrl.refreshPeriod() ||
+		time.Since(rec.At) >= freshness ||
 		rec.Revision != pinned ||
 		rec.Fingerprint != multihubFingerprint(app, server) {
 		return false
@@ -1097,5 +1113,37 @@ const multihubLiveWindow = 3 * multihubHeartbeatInterval
 // membership), plus this hub when it may act. ok is false if the hub
 // records aren't available (cache not ready).
 func (ctrl *ApplicationController) multihubLiveHubs(ctx context.Context, server string) ([]string, bool) {
-	return nil, false
+	records, ok := ctrl.multihub.HubRecords(server)
+	if !ok {
+		return nil, false
+	}
+	now := time.Now()
+	var fresh []multihub.HubRecord
+	for _, r := range records {
+		if now.Sub(r.LastSeen) <= multihubLiveWindow {
+			fresh = append(fresh, r)
+		}
+	}
+	self := ctrl.multihub.HubID()
+	var live []string
+	if m, declared := ctrl.multihubMembership.Current(); declared {
+		res, err := m.Resolve(fresh, now)
+		if err != nil {
+			return nil, false
+		}
+		for _, id := range res.Active {
+			if id == self || slices.ContainsFunc(fresh, func(r multihub.HubRecord) bool { return r.ID == id }) {
+				live = append(live, id) // declared ids count only if seen live
+			}
+		}
+	} else {
+		for _, r := range fresh {
+			live = append(live, r.ID)
+		}
+	}
+	if ok, _ := ctrl.multihubMayStart(ctx, nil); ok && !slices.Contains(live, self) {
+		live = append(live, self)
+	}
+	slices.Sort(live)
+	return slices.Compact(live), true
 }
