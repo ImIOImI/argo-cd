@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand"
+	"slices"
+	"strings"
 	"time"
 
 	log "github.com/sirupsen/logrus"
@@ -61,6 +63,7 @@ func (ctrl *ApplicationController) multihubInit(repoClientset apiclient.Clientse
 		return
 	}
 	ctrl.multihubCommitTime = ctrl.multihubRepoCommitTime(repoClientset)
+	ctrl.multihubSourceCommitTime = ctrl.multihubRepoCommitTimeFor(repoClientset)
 	t := cfg.Telemetry
 	if t.Metrics {
 		if err := multihub.RegisterMetrics(ctrlmetrics.Registry); err != nil {
@@ -318,25 +321,9 @@ func (ctrl *ApplicationController) multihubReportPin(app *appv1.Application, can
 // multihubRepoCommitTime looks a git revision's commit time up through the
 // repo-server (revision metadata, cached there), like the hydrator does.
 func (ctrl *ApplicationController) multihubRepoCommitTime(repoClientset apiclient.Clientset) func(context.Context, *appv1.Application, string) (time.Time, error) {
+	lookup := ctrl.multihubRepoCommitTimeFor(repoClientset)
 	return func(ctx context.Context, app *appv1.Application, revision string) (time.Time, error) {
-		src := app.Spec.GetSource()
-		repo, err := ctrl.db.GetRepository(ctx, src.RepoURL, app.Spec.Project)
-		if err != nil {
-			return time.Time{}, fmt.Errorf("multihub: repository %q: %w", src.RepoURL, err)
-		}
-		closer, client, err := repoClientset.NewRepoServerClient()
-		if err != nil {
-			return time.Time{}, fmt.Errorf("multihub: repo-server client: %w", err)
-		}
-		defer utilio.Close(closer)
-		md, err := client.GetRevisionMetadata(ctx, &apiclient.RepoServerRevisionMetadataRequest{Repo: repo, Revision: revision})
-		if err != nil {
-			return time.Time{}, fmt.Errorf("multihub: revision metadata for %s: %w", revision, err)
-		}
-		if md == nil || md.Date == nil || md.Date.IsZero() {
-			return time.Time{}, fmt.Errorf("multihub: revision %s has no commit date", revision)
-		}
-		return md.Date.Time, nil
+		return lookup(ctx, app, app.Spec.GetSource().RepoURL, revision)
 	}
 }
 
@@ -970,5 +957,67 @@ func (ctrl *ApplicationController) multihubMayStart(ctx context.Context, app *ap
 // through when coordination is off, the app isn't multi-source, a source
 // isn't git, or the pins can't be agreed (behave like a single hub).
 func (ctrl *ApplicationController) multihubPinRevisions(ctx context.Context, app *appv1.Application, compared []string) ([]string, bool) {
+	sources := app.Spec.GetSources()
+	if !ctrl.multihub.Enabled() || !app.Spec.HasMultipleSources() || ctrl.multihubSourceCommitTime == nil || len(compared) != len(sources) {
+		return compared, false
+	}
+	cands := make([]multihub.Candidate, len(sources))
+	for i, src := range sources {
+		if src.IsHelm() || src.IsOCI() || compared[i] == "" {
+			return compared, false // commit time only orders git revisions
+		}
+		at, err := ctrl.multihubSourceCommitTime(ctx, app, src.RepoURL, compared[i])
+		if err != nil {
+			ctrl.multihubReportPin(app, compared[i], multihub.PinDecision{Event: multihub.PinError}, err.Error())
+			return compared, false
+		}
+		cands[i] = multihub.Candidate{Revision: compared[i], CommitTime: at}
+	}
+	server, key, err := ctrl.multihubTarget(ctx, app)
+	if err != nil {
+		ctrl.multihubReportPin(app, strings.Join(compared, ","), multihub.PinDecision{Event: multihub.PinError}, err.Error())
+		return compared, false
+	}
+	d, err := ctrl.multihub.AgreeRevisions(ctx, server, key, cands)
+	if err != nil || len(d.Pins) != len(compared) {
+		reason := "pins don't match the sources"
+		if err != nil {
+			reason = err.Error()
+		}
+		ctrl.multihubReportPin(app, strings.Join(compared, ","), multihub.PinDecision{Event: multihub.PinError}, reason)
+		return compared, false
+	}
+	pinned := make([]string, len(d.Pins))
+	for i, p := range d.Pins {
+		pinned[i] = p.Revision
+	}
+	ctrl.multihubReportPin(app, strings.Join(compared, ","), multihub.PinDecision{Event: d.Event, Pin: multihub.Pin{Revision: strings.Join(pinned, ","), By: d.Pins[0].By}}, "")
+	if !slices.Equal(pinned, compared) {
+		return pinned, true
+	}
 	return compared, false
+}
+
+// multihubRepoCommitTimeFor looks up a revision's commit time in the repo
+// repoURL (any source of app).
+func (ctrl *ApplicationController) multihubRepoCommitTimeFor(repoClientset apiclient.Clientset) func(context.Context, *appv1.Application, string, string) (time.Time, error) {
+	return func(ctx context.Context, app *appv1.Application, repoURL, revision string) (time.Time, error) {
+		repo, err := ctrl.db.GetRepository(ctx, repoURL, app.Spec.Project)
+		if err != nil {
+			return time.Time{}, fmt.Errorf("multihub: repository %q: %w", repoURL, err)
+		}
+		closer, client, err := repoClientset.NewRepoServerClient()
+		if err != nil {
+			return time.Time{}, fmt.Errorf("multihub: repo-server client: %w", err)
+		}
+		defer utilio.Close(closer)
+		md, err := client.GetRevisionMetadata(ctx, &apiclient.RepoServerRevisionMetadataRequest{Repo: repo, Revision: revision})
+		if err != nil {
+			return time.Time{}, fmt.Errorf("multihub: revision metadata for %s: %w", revision, err)
+		}
+		if md == nil || md.Date == nil || md.Date.IsZero() {
+			return time.Time{}, fmt.Errorf("multihub: revision %s has no commit date", revision)
+		}
+		return md.Date.Time, nil
+	}
 }

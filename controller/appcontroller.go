@@ -2410,7 +2410,12 @@ func (ctrl *ApplicationController) processAppRefreshQueueItem() (processNext boo
 	// multihub: compare (and so auto-sync) only against the revision all hubs
 	// agreed on. A hub whose own resolution is behind the pin re-compares at it.
 	if err == nil {
-		if pinned, recompare := ctrl.multihubPinRevision(ctx, app, compareResult.syncStatus.Revision); recompare {
+		if hasMultipleSources {
+			if pinned, recompare := ctrl.multihubPinRevisions(ctx, app, compareResult.syncStatus.Revisions); recompare {
+				compareResult, err = ctrl.appStateManager.CompareAppState(ctx, app, project, pinned, sources, refreshType == appv1.RefreshTypeHard, false, localManifests, hasMultipleSources)
+				ts.AddCheckpoint("multihub_recompare_ms")
+			}
+		} else if pinned, recompare := ctrl.multihubPinRevision(ctx, app, compareResult.syncStatus.Revision); recompare {
 			compareResult, err = ctrl.appStateManager.CompareAppState(ctx, app, project, []string{pinned}, sources, refreshType == appv1.RefreshTypeHard, false, localManifests, hasMultipleSources)
 			ts.AddCheckpoint("multihub_recompare_ms")
 		}
