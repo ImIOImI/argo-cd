@@ -2152,3 +2152,82 @@ func TestMultihubLifecycleGateLeavesHubLocalAppsAlone(t *testing.T) {
 	ok, why := f.ctrl.multihubLifecycleGate(t.Context(), root)
 	assert.True(t, ok, why)
 }
+
+// deletingFixture: hub-b's app being deleted with cascade (resources
+// finalizer), under a declared membership of hub-a and hub-b. patched
+// reports whether hub-b went on to remove the finalizer (deletion done).
+func deletingFixture(t *testing.T) (*multihubPinFixture, *v1alpha1.Application, *bool) {
+	t.Helper()
+	now := metav1.Now()
+	app := pinTestApp()
+	app.SetCascadedDeletion(v1alpha1.ResourcesFinalizerName)
+	app.DeletionTimestamp = &now
+	f := newMultihubPinFixture(t, &fakeData{apps: []runtime.Object{app, &defaultProj}, managedLiveObjs: map[kube.ResourceKey]*unstructured.Unstructured{}}, app)
+	withMembership(t, f, bothActive)
+	server, _ := f.target(t)
+	require.Eventually(t, func() bool { _, ok := f.ctrl.multihub.HubRecords(server); return ok }, 10*time.Second, 20*time.Millisecond)
+	t.Cleanup(f.ctrl.multihub.StopWatches)
+	patched := false
+	fakeAppCs := f.ctrl.applicationClientset.(*appclientset.Clientset)
+	defaultReactor := fakeAppCs.ReactionChain[0]
+	fakeAppCs.ReactionChain = nil
+	fakeAppCs.AddReactor("get", "*", func(action k8stesting.Action) (bool, runtime.Object, error) { return defaultReactor.React(action) })
+	fakeAppCs.AddReactor("patch", "*", func(k8stesting.Action) (bool, runtime.Object, error) {
+		patched = true
+		return true, &v1alpha1.Application{}, nil
+	})
+	return f, app, &patched
+}
+
+func (f *multihubPinFixture) finalize(t *testing.T, app *v1alpha1.Application) {
+	t.Helper()
+	require.NoError(t, f.ctrl.finalizeApplicationDeletion(t.Context(), app, func(string) ([]*v1alpha1.Cluster, error) { return nil, nil }))
+}
+
+// The other hub still sees the app in Git: nothing is deleted (status quo).
+func TestMultihubRemovalWaitsForAQuorum(t *testing.T) {
+	f, app, patched := deletingFixture(t)
+	server, key := f.target(t)
+	require.NoError(t, f.hubA.CastVote(t.Context(), server, key, true, "fp"))
+
+	f.finalize(t, app)
+
+	assert.False(t, *patched, "resources and finalizer kept")
+	votes, removed := f.votes(t)
+	assert.False(t, votes["hub-b"].Present, "hub-b voted absent")
+	assert.Nil(t, removed)
+	wait, why := f.ctrl.multihubRemovalGate(t.Context(), app)
+	assert.True(t, wait)
+	assert.Contains(t, why, "1 of 2")
+}
+
+func TestMultihubRemovalProceedsWithAQuorumAndRecordsIt(t *testing.T) {
+	f, app, patched := deletingFixture(t)
+	server, key := f.target(t)
+	require.NoError(t, f.hubA.CastVote(t.Context(), server, key, false, ""))
+
+	f.finalize(t, app)
+
+	assert.True(t, *patched, "both hubs agree: deletion proceeds")
+	_, removed := f.votes(t)
+	require.NotNil(t, removed, "the removal is recorded, so a hub still holding the app pauses it")
+	assert.Equal(t, "hub-b", removed.By)
+}
+
+func TestMultihubRemovalProceedsOnceAlreadyRecorded(t *testing.T) {
+	f, app, patched := deletingFixture(t)
+	server, key := f.target(t)
+	require.NoError(t, f.hubA.CastVote(t.Context(), server, key, true, "fp"))
+	require.NoError(t, f.hubA.MarkRemoved(t.Context(), server, key))
+
+	f.finalize(t, app)
+
+	assert.True(t, *patched)
+}
+
+func TestMultihubDeletingAppCastsNoPresentVote(t *testing.T) {
+	f, app, _ := deletingFixture(t)
+	f.ctrl.multihubCastPresent(t.Context(), app)
+	votes, _ := f.votes(t)
+	assert.NotContains(t, votes, "hub-b")
+}

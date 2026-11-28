@@ -1209,3 +1209,12 @@ func (ctrl *ApplicationController) multihubLifecycleGate(ctx context.Context, ap
 	}
 	return true, ""
 }
+
+// multihubRemovalGate decides whether this hub may go on deleting app's
+// resources (C8): it records this hub's "absent" vote, and lets deletion
+// proceed only once a quorum of active hubs voted absent (recording the
+// removal) or a removal is already recorded. It reports whether to wait,
+// and why. Apps outside lifecycle agreement never wait.
+func (ctrl *ApplicationController) multihubRemovalGate(ctx context.Context, app *appv1.Application) (bool, string) {
+	return false, ""
+}
