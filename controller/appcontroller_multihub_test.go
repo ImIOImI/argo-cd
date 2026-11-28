@@ -2052,3 +2052,103 @@ func TestMultihubLiveHubs(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, []string{"hub-b"}, live, "watching hubs don't share the work")
 }
+
+const bothActive = "    - {id: hub-a, state: active}\n    - {id: hub-b, state: active}\n"
+
+// lifecycleFixture: hub-b's auto-sync app (OutOfSync), with a declared
+// membership of hub-a and hub-b, both active (unanimous).
+func lifecycleFixture(t *testing.T) (*multihubPinFixture, *v1alpha1.Application) {
+	t.Helper()
+	app := newFakeApp() // automated sync policy
+	f := newMultihubPinFixture(t, &fakeData{
+		apps: []runtime.Object{app, &defaultProj},
+		manifestResponses: []*apiclient.ManifestResponse{{
+			Manifests: []string{orphanTestConfigMap}, Namespace: test.FakeDestNamespace, Server: test.FakeClusterURL, Revision: "abc123",
+		}},
+		managedLiveObjs: map[kube.ResourceKey]*unstructured.Unstructured{},
+	}, app)
+	f.lookup["abc123"] = pinT1
+	withMembership(t, f, bothActive)
+	server, _ := f.target(t)
+	require.Eventually(t, func() bool { _, ok := f.ctrl.multihub.HubRecords(server); return ok }, 10*time.Second, 20*time.Millisecond)
+	t.Cleanup(f.ctrl.multihub.StopWatches)
+	return f, app
+}
+
+func (f *multihubPinFixture) votes(t *testing.T) (map[string]multihub.Vote, *multihub.Removal) {
+	t.Helper()
+	server, key := f.target(t)
+	v, r, err := f.hubA.CurrentVotes(t.Context(), server, key)
+	require.NoError(t, err)
+	return v, r
+}
+
+func TestMultihubRefreshCastsAPresentVote(t *testing.T) {
+	f, app := lifecycleFixture(t)
+	f.refresh(t, app, CompareWithLatest)
+	votes, _ := f.votes(t)
+	v, ok := votes["hub-b"]
+	require.True(t, ok, "hub-b voted")
+	assert.True(t, v.Present)
+	server, _ := f.target(t)
+	assert.Equal(t, multihubFingerprint(app, server), v.Fingerprint)
+}
+
+func TestMultihubNoVotesWithoutADeclaredMembership(t *testing.T) {
+	app := newFakeApp()
+	f := newMultihubPinFixture(t, &fakeData{apps: []runtime.Object{app, &defaultProj}, manifestResponses: []*apiclient.ManifestResponse{{Manifests: []string{}}}}, app)
+	f.lookup["abc123"] = pinT1
+	f.ctrl.multihubCastPresent(t.Context(), app)
+	votes, _ := f.votes(t)
+	assert.Empty(t, votes)
+}
+
+// A new app doesn't sync until a quorum of hubs sees it: here hub-a hasn't
+// voted yet (unanimity with two hubs).
+func TestMultihubNewAppWaitsForAQuorumToSeeIt(t *testing.T) {
+	f, app := lifecycleFixture(t)
+	f.refresh(t, app, CompareWithLatest)
+	got, err := f.ctrl.applicationClientset.ArgoprojV1alpha1().Applications(app.Namespace).Get(t.Context(), app.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	assert.Nil(t, got.Operation, "1 of 2 hubs see it: status quo, nothing deployed")
+	ok, why := f.ctrl.multihubLifecycleGate(t.Context(), app)
+	assert.False(t, ok)
+	assert.Contains(t, why, "1 of 2")
+
+	server, key := f.target(t)
+	require.NoError(t, f.hubA.CastVote(t.Context(), server, key, true, multihubFingerprint(app, server)))
+	ok, why = f.ctrl.multihubLifecycleGate(t.Context(), app)
+	assert.True(t, ok, why)
+}
+
+func TestMultihubManualSyncWaitsForAQuorumToo(t *testing.T) {
+	f, app := lifecycleFixture(t)
+	f.ctrl.multihubCastPresent(t.Context(), app)
+	app.Operation = &v1alpha1.Operation{Sync: &v1alpha1.SyncOperation{}, InitiatedBy: v1alpha1.OperationInitiator{Username: "alice"}}
+	f.ctrl.processRequestedAppOperation(app)
+	got, err := f.ctrl.applicationClientset.ArgoprojV1alpha1().Applications(app.Namespace).Get(t.Context(), app.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.NotNil(t, got.Status.OperationState)
+	assert.Equal(t, synccommon.OperationError, got.Status.OperationState.Phase)
+	assert.Contains(t, got.Status.OperationState.Message, "quorum")
+}
+
+func TestMultihubRemovedAppIsNeverSynced(t *testing.T) {
+	f, app := lifecycleFixture(t)
+	server, key := f.target(t)
+	fp := multihubFingerprint(app, server)
+	require.NoError(t, f.hubA.CastVote(t.Context(), server, key, true, fp))
+	f.ctrl.multihubCastPresent(t.Context(), app)
+	require.NoError(t, f.hubA.MarkRemoved(t.Context(), server, key))
+	ok, why := f.ctrl.multihubLifecycleGate(t.Context(), app)
+	assert.False(t, ok)
+	assert.Contains(t, why, "removed")
+}
+
+func TestMultihubLifecycleGateLeavesHubLocalAppsAlone(t *testing.T) {
+	f, _ := lifecycleFixture(t)
+	root := pinTestApp()
+	root.Spec.Destination = v1alpha1.ApplicationDestination{Server: "https://kubernetes.default.svc", Namespace: "argocd"}
+	ok, why := f.ctrl.multihubLifecycleGate(t.Context(), root)
+	assert.True(t, ok, why)
+}

@@ -1147,3 +1147,18 @@ func (ctrl *ApplicationController) multihubLiveHubs(ctx context.Context, server 
 	slices.Sort(live)
 	return slices.Compact(live), true
 }
+
+// multihubCastPresent records this hub's "present" vote (with the app's
+// definition fingerprint) for a shared app, when a membership is declared
+// (C8). It writes only when the vote changes.
+func (ctrl *ApplicationController) multihubCastPresent(ctx context.Context, app *appv1.Application) {
+}
+
+// multihubLifecycleGate reports whether app's lifecycle allows syncing it
+// (C8): with a declared membership, a shared app syncs only once a quorum of
+// active hubs has voted it present, and never after a quorum removed it.
+// Apps deploying into this hub's own cluster, and setups without a declared
+// membership, aren't gated.
+func (ctrl *ApplicationController) multihubLifecycleGate(ctx context.Context, app *appv1.Application) (bool, string) {
+	return true, ""
+}
