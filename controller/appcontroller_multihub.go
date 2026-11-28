@@ -1087,3 +1087,15 @@ func multihubTargetRevision(app *appv1.Application) string {
 	}
 	return strings.Join(t, ",")
 }
+
+// multihubLiveWindow: a hub whose record was refreshed this recently is
+// live (three heartbeats).
+const multihubLiveWindow = 3 * multihubHeartbeatInterval
+
+// multihubLiveHubs are the hubs that share refreshes of apps on server: those
+// with a recent hub record that are active members (any, with no declared
+// membership), plus this hub when it may act. ok is false if the hub
+// records aren't available (cache not ready).
+func (ctrl *ApplicationController) multihubLiveHubs(ctx context.Context, server string) ([]string, bool) {
+	return nil, false
+}

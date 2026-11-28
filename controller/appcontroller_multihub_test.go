@@ -1962,3 +1962,93 @@ func TestMultihubMultiSourceSyncToTargetRevisionsClearsTheOverride(t *testing.T)
 		})
 	}
 }
+
+func (sf *skipFixture) backdateRecord(t *testing.T, age time.Duration) {
+	t.Helper()
+	server, key := sf.target(t)
+	leases := sf.spoke.CoordinationV1().Leases(multihub.DefaultNamespace)
+	lease, err := leases.Get(t.Context(), key.LeaseName(), metav1.GetOptions{})
+	require.NoError(t, err)
+	at := time.Now().Add(-age).UTC()
+	lease.Annotations[multihub.AnnotationRefreshedAt] = at.Format(time.RFC3339Nano)
+	_, err = leases.Update(t.Context(), lease, metav1.UpdateOptions{})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		v, _ := sf.ctrl.multihub.Cached(server, key)
+		return v.Refresh.At.Equal(at.Truncate(time.Nanosecond)) || time.Since(v.Refresh.At) >= age-time.Second
+	}, 10*time.Second, 20*time.Millisecond)
+}
+
+// preferring makes hub's the preferred hub for every app and slot, and
+// gives this controller a live hub list (hub-a's record, and hub-b itself).
+func (sf *skipFixture) preferring(t *testing.T, hub string) {
+	t.Helper()
+	server, _ := sf.target(t)
+	require.NoError(t, sf.hubA.PublishHubRecord(t.Context(), server, nil))
+	require.Eventually(t, func() bool { r, ok := sf.ctrl.multihub.HubRecords(server); return ok && len(r) > 0 }, 10*time.Second, 20*time.Millisecond)
+	sf.ctrl.multihubPreferred = func(string, int64, []string) string { return hub }
+}
+
+// C7b: the preferred hub does the refresh, even with another hub's fresh
+// result, so the work rotates instead of staying with whoever leads.
+func TestMultihubPreferredHubRefreshesEvenWithAFreshResult(t *testing.T) {
+	sf := newSkipFixture(t)
+	sf.ctrl.multihub = multihubWithSpoke(sf, true)
+	sf.publish(t, sf.hubA, "abc123", sf.fingerprint(t), sf.peerResult())
+	sf.preferring(t, "hub-b")
+	sf.periodicRefresh(t)
+	assert.Positive(t, sf.generated, "this hub is preferred: it refreshes")
+}
+
+// The others skip a result up to 1.5 periods old: the preferred hub's
+// refresh can land late in the period.
+func TestMultihubNonPreferredHubSkipsAResultUpToOneAndAHalfPeriodsOld(t *testing.T) {
+	sf := newSkipFixture(t)
+	sf.ctrl.multihub = multihubWithSpoke(sf, true)
+	sf.publish(t, sf.hubA, "abc123", sf.fingerprint(t), sf.peerResult())
+	sf.preferring(t, "hub-a")
+	sf.backdateRecord(t, 80*time.Second) // the test period is 1m
+	sf.periodicRefresh(t)
+	assert.Equal(t, 0, sf.generated, "hub-a is preferred and its result is recent enough")
+}
+
+func TestMultihubNonPreferredHubRefreshesWhenThePreferredHubIsLate(t *testing.T) {
+	sf := newSkipFixture(t)
+	sf.ctrl.multihub = multihubWithSpoke(sf, true)
+	sf.publish(t, sf.hubA, "abc123", sf.fingerprint(t), sf.peerResult())
+	sf.preferring(t, "hub-a")
+	sf.backdateRecord(t, 100*time.Second)
+	sf.periodicRefresh(t)
+	assert.Positive(t, sf.generated, "more than 1.5 periods: the preferred hub is late or gone")
+}
+
+func TestMultihubLiveHubs(t *testing.T) {
+	sf := newSkipFixture(t)
+	sf.ctrl.multihub = multihubWithSpoke(sf, true)
+	t.Cleanup(sf.ctrl.multihub.StopWatches)
+	server, _ := sf.target(t)
+	require.NoError(t, sf.hubA.PublishHubRecord(t.Context(), server, nil))
+	cfg := multihub.Config{HubID: "hub-c", LeaseDuration: time.Minute, Telemetry: multihub.DefaultTelemetry()}
+	hubC := multihub.New(cfg, func(string) (kubernetes.Interface, error) { return sf.spoke, nil })
+	require.NoError(t, hubC.PublishHubRecord(t.Context(), server, nil))
+	leases := sf.spoke.CoordinationV1().Leases(multihub.DefaultNamespace)
+	rec, err := leases.Get(t.Context(), multihub.HubRecordName("hub-c"), metav1.GetOptions{})
+	require.NoError(t, err)
+	stale := metav1.NewMicroTime(time.Now().Add(-5 * time.Minute))
+	rec.Spec.RenewTime = &stale
+	_, err = leases.Update(t.Context(), rec, metav1.UpdateOptions{})
+	require.NoError(t, err)
+
+	var live []string
+	require.Eventually(t, func() bool {
+		l, ok := sf.ctrl.multihubLiveHubs(t.Context(), server)
+		live = l
+		return ok && len(l) == 2
+	}, 10*time.Second, 20*time.Millisecond)
+	assert.ElementsMatch(t, []string{"hub-a", "hub-b"}, live, "hub-c's record is stale; hub-b is this hub")
+
+	withMembership(t, sf.multihubPinFixture, "    - {id: hub-a, state: watching}\n    - {id: hub-b, state: active}\n")
+	live, ok := sf.ctrl.multihubLiveHubs(t.Context(), server)
+	require.True(t, ok)
+	assert.Equal(t, []string{"hub-b"}, live, "watching hubs don't share the work")
+}

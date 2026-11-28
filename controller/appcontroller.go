@@ -182,6 +182,9 @@ type ApplicationController struct {
 	// multihubWait waits d (or until ctx is done, returning false); nil =
 	// a timer. A field so tests can drive the resync loop.
 	multihubWait func(ctx context.Context, d time.Duration) bool
+	// multihubPreferred picks an app's preferred hub for a slot (C7b); nil =
+	// multihub.PreferredHub. A field so tests can choose.
+	multihubPreferred func(app string, slot int64, hubs []string) string
 	// multihubMembership follows the HubMembership (nil until
 	// MultihubWatchMembership).
 	multihubMembership *multihub.MembershipWatcher
