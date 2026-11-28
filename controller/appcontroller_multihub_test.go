@@ -1850,3 +1850,77 @@ func TestMultihubRefreshComparesMultiSourceAppsAtThePins(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"chart1", "vals2"}, updated.Status.Sync.Revisions, "compared again at the pinned set")
 }
+
+func TestMultihubMultiSourceRefreshIsPublishedWithItsRevisions(t *testing.T) {
+	app := msPinApp()
+	f := newMultihubPinFixture(t, &fakeData{apps: []runtime.Object{app, &defaultProj}}, app)
+
+	f.ctrl.multihubPublishRefresh(t.Context(), app, multihubSharedResult{Sync: v1alpha1.SyncStatus{Revisions: []string{"chart1", "vals1"}}})
+
+	_, key := f.target(t)
+	lease, err := f.spoke.CoordinationV1().Leases(multihub.DefaultNamespace).Get(t.Context(), key.LeaseName(), metav1.GetOptions{})
+	require.NoError(t, err)
+	rec, ok := multihub.RefreshRecordOf(lease)
+	require.True(t, ok, "multi-source git apps are shared too")
+	assert.Equal(t, "chart1,vals1", rec.Revision)
+}
+
+// msSkipFixture: hub-b's multi-source app, due for its periodic refresh,
+// pins at chart1/vals1, and hub-a publishing a refresh at revisions.
+func msSkipFixture(t *testing.T, published string) (*multihubPinFixture, *v1alpha1.Application, *int) {
+	t.Helper()
+	app := msPinApp()
+	old := metav1.NewTime(time.Now().Add(-10 * time.Minute))
+	app.Status.ReconciledAt = &old
+	app.Status.Sync = v1alpha1.SyncStatus{Status: v1alpha1.SyncStatusCodeOutOfSync, Revisions: []string{"chart0", "vals0"},
+		ComparedTo: v1alpha1.ComparedTo{Sources: app.Spec.Sources, Destination: app.Spec.Destination}}
+	generated := 0
+	f := newMultihubPinFixture(t, &fakeData{
+		apps: []runtime.Object{app, &defaultProj},
+		manifestResponses: []*apiclient.ManifestResponse{
+			{Manifests: []string{}, Namespace: test.FakeDestNamespace, Server: test.FakeClusterURL, Revision: "chart1"},
+			{Manifests: []string{}, Namespace: test.FakeDestNamespace, Server: test.FakeClusterURL, Revision: "vals1"},
+		},
+		managedLiveObjs:    map[kube.ResourceKey]*unstructured.Unstructured{},
+		onGenerateManifest: func(*apiclient.ManifestRequest) { generated++ },
+	}, app)
+	f.useSourceLookup()
+	f.pinsFromHubA(t, "chart1", "vals1")
+	clients := func(string) (kubernetes.Interface, error) { return f.spoke, nil }
+	f.ctrl.multihub = multihub.New(multihub.Config{HubID: "hub-b", LeaseDuration: time.Minute, ShareRefresh: true, Telemetry: multihub.DefaultTelemetry()}, clients)
+	t.Cleanup(f.ctrl.multihub.StopWatches)
+	server, key := f.target(t)
+	res := multihubSharedResult{Sync: v1alpha1.SyncStatus{Status: v1alpha1.SyncStatusCodeSynced, Revisions: []string{"chart1", "vals1"},
+		ComparedTo: v1alpha1.ComparedTo{Sources: app.Spec.Sources, Destination: app.Spec.Destination}}, Health: v1alpha1.AppHealthStatus{Status: "Healthy"}}
+	raw, err := json.Marshal(res)
+	require.NoError(t, err)
+	_, err = f.hubA.PublishRefresh(t.Context(), server, key, published, multihubFingerprint(app, server), raw)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		v, ok := f.ctrl.multihub.Cached(server, key)
+		return ok && v.HasRefresh && v.Refresh.By == "hub-a"
+	}, 10*time.Second, 20*time.Millisecond)
+	return f, app, &generated
+}
+
+func TestMultihubMultiSourcePeriodicRefreshUsesTheOtherHubsResult(t *testing.T) {
+	f, app, generated := msSkipFixture(t, "chart1,vals1")
+	key, err := cache.MetaNamespaceKeyFunc(app)
+	require.NoError(t, err)
+	f.ctrl.appRefreshQueue.Add(key)
+	f.ctrl.processAppRefreshQueueItem()
+
+	assert.Equal(t, 0, *generated, "no comparison: hub-a's result at the pinned revisions is used")
+	got, err := f.ctrl.applicationClientset.ArgoprojV1alpha1().Applications(app.Namespace).Get(t.Context(), app.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"chart1", "vals1"}, got.Status.Sync.Revisions)
+}
+
+func TestMultihubMultiSourcePeriodicRefreshComparesWhenRevisionsDifferFromThePins(t *testing.T) {
+	f, app, generated := msSkipFixture(t, "chart1,vals0")
+	key, err := cache.MetaNamespaceKeyFunc(app)
+	require.NoError(t, err)
+	f.ctrl.appRefreshQueue.Add(key)
+	f.ctrl.processAppRefreshQueueItem()
+	assert.Positive(t, *generated)
+}
