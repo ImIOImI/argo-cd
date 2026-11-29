@@ -2060,6 +2060,11 @@ const bothActive = "    - {id: hub-a, state: active}\n    - {id: hub-b, state: a
 // membership of hub-a and hub-b, both active (unanimous).
 func lifecycleFixture(t *testing.T) (*multihubPinFixture, *v1alpha1.Application) {
 	t.Helper()
+	return lifecycleFixtureWith(t, bothActive)
+}
+
+func lifecycleFixtureWith(t *testing.T, members string) (*multihubPinFixture, *v1alpha1.Application) {
+	t.Helper()
 	app := newFakeApp() // automated sync policy
 	f := newMultihubPinFixture(t, &fakeData{
 		apps: []runtime.Object{app, &defaultProj},
@@ -2069,7 +2074,7 @@ func lifecycleFixture(t *testing.T) (*multihubPinFixture, *v1alpha1.Application)
 		managedLiveObjs: map[kube.ResourceKey]*unstructured.Unstructured{},
 	}, app)
 	f.lookup["abc123"] = pinT1
-	withMembership(t, f, bothActive)
+	withMembership(t, f, members)
 	server, _ := f.target(t)
 	require.Eventually(t, func() bool { _, ok := f.ctrl.multihub.HubRecords(server); return ok }, 10*time.Second, 20*time.Millisecond)
 	t.Cleanup(f.ctrl.multihub.StopWatches)
@@ -2323,7 +2328,12 @@ func (rf *recheckFixture) leaseWithVotes(t *testing.T, votes map[string]bool) *c
 	clients := func(string) (kubernetes.Interface, error) { return rf.spoke, nil }
 	for hub, present := range votes {
 		c := multihub.New(multihub.Config{HubID: hub, LeaseDuration: time.Minute, Telemetry: multihub.DefaultTelemetry()}, clients)
-		require.NoError(t, c.CastVote(t.Context(), server, key, present, "fp"))
+		if present {
+			fp, fields := multihubDefinition(rf.app, server)
+			require.NoError(t, c.CastPresent(t.Context(), server, key, fp, fields))
+		} else {
+			require.NoError(t, c.CastVote(t.Context(), server, key, false, ""))
+		}
 	}
 	lease, err := rf.spoke.CoordinationV1().Leases(multihub.DefaultNamespace).Get(t.Context(), key.LeaseName(), metav1.GetOptions{})
 	require.NoError(t, err)
@@ -2403,4 +2413,158 @@ func TestMultihubAgreementSchedulesNothing(t *testing.T) {
 	server, _ := rf.target(t)
 	rf.ctrl.multihubOnVotes(server, rf.leaseWithVotes(t, map[string]bool{"hub-a": true, "hub-b": true}))
 	assert.Empty(t, rf.delays)
+}
+
+const threeActive = "    - {id: hub-a, state: active}\n    - {id: hub-b, state: active}\n    - {id: hub-c, state: active}\n"
+
+// voteAs casts hub's present vote with def's definition.
+func (f *multihubPinFixture) voteAs(t *testing.T, hub string, def *v1alpha1.Application) {
+	t.Helper()
+	server, key := f.target(t)
+	c := multihub.New(multihub.Config{HubID: hub, LeaseDuration: time.Minute, Telemetry: multihub.DefaultTelemetry()},
+		func(string) (kubernetes.Interface, error) { return f.spoke, nil })
+	fp, fields := multihubDefinition(def, server)
+	require.NoError(t, c.CastPresent(t.Context(), server, key, fp, fields))
+}
+
+// otherRevision: app's definition as a hub that reads a different branch.
+func otherRevision(app *v1alpha1.Application) *v1alpha1.Application {
+	o := app.DeepCopy()
+	o.Spec.Source.TargetRevision = "other-branch"
+	return o
+}
+
+func TestMultihubDefinitionHashesEachField(t *testing.T) {
+	app := newFakeApp()
+	fp, fields := multihubDefinition(app, test.FakeClusterURL)
+	assert.Equal(t, multihubFingerprint(app, test.FakeClusterURL), fp)
+	assert.Contains(t, fields, "source.repoURL")
+	assert.Contains(t, fields, "source.targetRevision")
+	assert.Contains(t, fields, "destination.server")
+	assert.Contains(t, fields, "project")
+	_, other := multihubDefinition(otherRevision(app), test.FakeClusterURL)
+	assert.Equal(t, []string{"source.targetRevision"}, multihub.DifferingFields(fields, other))
+
+	ms := app.DeepCopy()
+	ms.Spec.Source = nil
+	ms.Spec.Sources = v1alpha1.ApplicationSources{{RepoURL: "r", Path: "a"}, {RepoURL: "r", Path: "b"}}
+	_, fields = multihubDefinition(ms, test.FakeClusterURL)
+	assert.Contains(t, fields, "sources[1].path")
+}
+
+func TestMultihubPresentVoteCarriesTheDefinition(t *testing.T) {
+	f, app := lifecycleFixture(t)
+	f.ctrl.multihubCastPresent(t.Context(), app)
+	votes, _ := f.votes(t)
+	assert.Contains(t, votes["hub-b"].Fields, "source.targetRevision")
+}
+
+// Two hubs with different definitions: neither syncs, and the reason names
+// the field and the hubs.
+func TestMultihubDivergentDefinitionsPause(t *testing.T) {
+	f, app := lifecycleFixture(t)
+	f.voteAs(t, "hub-a", otherRevision(app))
+	f.ctrl.multihubCastPresent(t.Context(), app)
+
+	ok, why := f.ctrl.multihubLifecycleGate(t.Context(), app)
+	assert.False(t, ok)
+	assert.Contains(t, why, "source.targetRevision")
+	assert.Contains(t, why, "hub-a")
+
+	f.refresh(t, app, CompareWithLatest)
+	got, err := f.ctrl.applicationClientset.ArgoprojV1alpha1().Applications(app.Namespace).Get(t.Context(), app.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	assert.Nil(t, got.Operation, "paused: no auto-sync")
+}
+
+// Three hubs: hub-a and hub-c agree; hub-b (this hub) is outvoted and pauses.
+func TestMultihubOutvotedHubPauses(t *testing.T) {
+	f, app := lifecycleFixtureWith(t, threeActive)
+	f.voteAs(t, "hub-a", otherRevision(app))
+	f.voteAs(t, "hub-c", otherRevision(app))
+	f.ctrl.multihubCastPresent(t.Context(), app)
+	ok, why := f.ctrl.multihubLifecycleGate(t.Context(), app)
+	assert.False(t, ok)
+	assert.Contains(t, why, "outvoted")
+	assert.Contains(t, why, "source.targetRevision")
+}
+
+// Three hubs: hub-b and hub-c agree; hub-a differs. hub-b (majority) syncs.
+func TestMultihubMajorityDefinitionSyncs(t *testing.T) {
+	f, app := lifecycleFixtureWith(t, threeActive)
+	f.voteAs(t, "hub-a", otherRevision(app))
+	f.voteAs(t, "hub-c", app)
+	f.ctrl.multihubCastPresent(t.Context(), app)
+	ok, why := f.ctrl.multihubLifecycleGate(t.Context(), app)
+	assert.True(t, ok, why)
+}
+
+// Three hubs, all different: no definition has a quorum; everyone pauses.
+func TestMultihubSplitWithoutQuorumPauses(t *testing.T) {
+	f, app := lifecycleFixtureWith(t, threeActive)
+	f.voteAs(t, "hub-a", otherRevision(app))
+	third := app.DeepCopy()
+	third.Spec.Source.Path = "elsewhere"
+	f.voteAs(t, "hub-c", third)
+	f.ctrl.multihubCastPresent(t.Context(), app)
+	ok, why := f.ctrl.multihubLifecycleGate(t.Context(), app)
+	assert.False(t, ok)
+	assert.Contains(t, why, "no definition has a quorum")
+}
+
+func TestMultihubPauseAllPausesThisHub(t *testing.T) {
+	f, app := lifecycleFixture(t)
+	f.voteAs(t, "hub-a", app)
+	app.Annotations = map[string]string{AnnotationMultihubPause: "all"}
+	f.ctrl.multihubCastPresent(t.Context(), app)
+	ok, why := f.ctrl.multihubLifecycleGate(t.Context(), app)
+	assert.False(t, ok, "the hubs agree, but the app is paused")
+	assert.Contains(t, why, "paused")
+}
+
+func TestMultihubPauseNamingThisHub(t *testing.T) {
+	f, app := lifecycleFixture(t)
+	f.voteAs(t, "hub-a", app)
+	app.Annotations = map[string]string{AnnotationMultihubPause: "hub-c, hub-b"}
+	ok, why := f.ctrl.multihubLifecycleGate(t.Context(), app)
+	assert.False(t, ok)
+	assert.Contains(t, why, "paused")
+}
+
+// Pausing the odd hub lets the other's definition win (two hubs).
+func TestMultihubPausedHubsVoteDoesNotCount(t *testing.T) {
+	f, app := lifecycleFixture(t)
+	f.voteAs(t, "hub-a", otherRevision(app))
+	app.Annotations = map[string]string{AnnotationMultihubPause: "hub-a"}
+	f.ctrl.multihubCastPresent(t.Context(), app)
+	ok, why := f.ctrl.multihubLifecycleGate(t.Context(), app)
+	assert.True(t, ok, why)
+}
+
+// Paused means no new operations at all, manual ones included.
+func TestMultihubPauseBlocksManualSync(t *testing.T) {
+	f, app := lifecycleFixture(t)
+	f.voteAs(t, "hub-a", app)
+	app.Annotations = map[string]string{AnnotationMultihubPause: "all"}
+	f.ctrl.multihubCastPresent(t.Context(), app)
+	app.Operation = &v1alpha1.Operation{Sync: &v1alpha1.SyncOperation{}, InitiatedBy: v1alpha1.OperationInitiator{Username: "alice"}}
+	f.ctrl.processRequestedAppOperation(app)
+	got, err := f.ctrl.applicationClientset.ArgoprojV1alpha1().Applications(app.Namespace).Get(t.Context(), app.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.NotNil(t, got.Status.OperationState)
+	assert.Equal(t, synccommon.OperationError, got.Status.OperationState.Phase)
+	assert.Contains(t, got.Status.OperationState.Message, "paused")
+}
+
+// A different definition (not just presence) triggers the re-check.
+func TestMultihubDefinitionDisagreementReChecks(t *testing.T) {
+	app := pinTestApp()
+	rf := newRecheckFixture(t, app)
+	server, _ := rf.target(t)
+	rf.voteAs(t, "hub-a", otherRevision(app))
+	lease, err := rf.spoke.CoordinationV1().Leases(multihub.DefaultNamespace).List(t.Context(), metav1.ListOptions{})
+	require.NoError(t, err)
+	require.Len(t, lease.Items, 1)
+	rf.ctrl.multihubOnVotes(server, &lease.Items[0])
+	assert.Len(t, rf.delays, 1)
 }

@@ -1444,3 +1444,21 @@ func (ctrl *ApplicationController) multihubRefreshAppSet(ctx context.Context, na
 		log.WithError(err).WithField("applicationset", namespace+"/"+name).Warn("multihub: failed to request an ApplicationSet refresh")
 	}
 }
+
+// AnnotationMultihubPause pauses an app (C9): "all" pauses it on every hub;
+// a list of hub ids (comma or space separated) pauses it on those hubs, and
+// their votes don't count toward agreement. Declared in Git on the
+// Application, and not part of the definition fingerprint.
+const AnnotationMultihubPause = "multihub.argoproj.io/pause"
+
+// multihubPause reads the pause annotation: all hubs, or the listed ones.
+func multihubPause(app *appv1.Application) (all bool, hubs []string) {
+	return false, nil
+}
+
+// multihubDefinition is app's definition as voted (C9): the fingerprint and
+// a hash per field (source fields one level deep, e.g.
+// source.targetRevision or sources[1].path).
+func multihubDefinition(app *appv1.Application, server string) (string, map[string]string) {
+	return multihubFingerprint(app, server), nil
+}
