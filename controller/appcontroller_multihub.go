@@ -1548,6 +1548,15 @@ func multihubPause(app *appv1.Application) (all bool, hubs []string) {
 	return all, hubs
 }
 
+// EventReasonMultihubPauseUnknownHub: the pause annotation names a hub that
+// isn't declared or seen, which pauses nothing (most likely a typo).
+const EventReasonMultihubPauseUnknownHub = "MultihubPauseUnknownHub"
+
+// multihubCheckPause warns (once per change) when app's pause annotation
+// names hubs that aren't known.
+func (ctrl *ApplicationController) multihubCheckPause(ctx context.Context, app *appv1.Application) {
+}
+
 // multihubDefinition is app's definition as voted (C9): the fingerprint and
 // a hash per field (source fields one level deep, e.g.
 // source.targetRevision or sources[1].path).

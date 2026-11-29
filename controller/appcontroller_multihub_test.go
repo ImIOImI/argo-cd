@@ -2800,3 +2800,31 @@ func TestMultihubWatchingHubRefusesDryRuns(t *testing.T) {
 	require.NotNil(t, got.Status.OperationState)
 	assert.Contains(t, got.Status.OperationState.Message, "watching")
 }
+
+func TestMultihubPauseAllIgnoresCase(t *testing.T) {
+	for _, v := range []string{"ALL", "All", " all "} {
+		all, hubs := multihubPause(&v1alpha1.Application{ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{AnnotationMultihubPause: v}}})
+		assert.True(t, all, v)
+		assert.Empty(t, hubs, v)
+	}
+}
+
+// A pause naming a hub that is neither declared nor seen on the destination
+// is most likely a typo, and pauses nothing: warn once per change.
+func TestMultihubPauseNamingAnUnknownHubWarns(t *testing.T) {
+	f, app := lifecycleFixtureWith(t, bothActive, pausedOn("hub-x, hub-a"))
+	f.refresh(t, app, CompareWithLatest)
+	f.refresh(t, app, CompareWithLatest)
+
+	events := appEvents(f.ctrl, EventReasonMultihubPauseUnknownHub)
+	require.Len(t, events, 1, "once per change, not every refresh")
+	assert.Equal(t, corev1.EventTypeWarning, events[0].Type)
+	assert.Contains(t, events[0].Message, "hub-x")
+	assert.NotContains(t, events[0].Message, "hub-a")
+}
+
+func TestMultihubPauseNamingKnownHubsDoesNotWarn(t *testing.T) {
+	f, app := lifecycleFixtureWith(t, bothActive, pausedOn("hub-a"))
+	f.refresh(t, app, CompareWithLatest)
+	assert.Empty(t, appEvents(f.ctrl, EventReasonMultihubPauseUnknownHub))
+}

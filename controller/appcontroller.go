@@ -2469,6 +2469,7 @@ func (ctrl *ApplicationController) processAppRefreshQueueItem() (processNext boo
 	// multihub (C8): record that this hub sees the app, before auto-sync
 	// asks whether a quorum does.
 	ctrl.multihubCastPresent(ctx, app)
+	ctrl.multihubCheckPause(ctx, app)
 
 	// multihub: if another hub died mid-operation, resume its operation here
 	// (same startedAt, so running hooks are adopted). It sets app.Operation,
