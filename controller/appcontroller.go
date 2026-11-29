@@ -3696,6 +3696,14 @@ func (ctrl *ApplicationController) applicationEventHandlerFuncs() cache.Resource
 				ctrl.appRefreshQueue.Add(key)
 			}
 			delApp, delOK := obj.(*appv1.Application)
+			if delOK && ctrl.multihub.Enabled() {
+				// multihub (C8): its copy is gone; vote absent, off the informer.
+				go func(app *appv1.Application) {
+					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+					defer cancel()
+					ctrl.multihubOnAppDeleted(ctx, app)
+				}(delApp.DeepCopy())
+			}
 			if err == nil && delOK {
 				ctrl.clusterSharding.DeleteApp(delApp)
 			}

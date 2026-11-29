@@ -1266,4 +1266,11 @@ func (ctrl *ApplicationController) multihubRemovalGate(ctx context.Context, app 
 // removes the Application at once and would otherwise leave this hub's old
 // "present" vote behind, blocking the other hubs' removal.
 func (ctrl *ApplicationController) multihubOnAppDeleted(ctx context.Context, app *appv1.Application) {
+	server, key, shared := ctrl.multihubLifecycleScope(ctx, app)
+	if !shared {
+		return
+	}
+	if err := ctrl.multihub.CastVote(ctx, server, key, false, ""); err != nil {
+		log.WithFields(applog.GetAppLogFields(app)).WithError(err).Warn("multihub: failed to record absent vote for a deleted app")
+	}
 }
