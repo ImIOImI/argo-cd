@@ -190,6 +190,8 @@ type ApplicationController struct {
 	// multihubRechecks: per app, the Fibonacci step of the vote re-check.
 	multihubRecheckMu sync.Mutex
 	multihubRechecks  map[string]*multihubRecheck
+	// multihubPauseWarned: per app, the unknown hubs last warned about (C9).
+	multihubPauseWarned sync.Map
 	// multihubMembership follows the HubMembership (nil until
 	// MultihubWatchMembership).
 	multihubMembership *multihub.MembershipWatcher

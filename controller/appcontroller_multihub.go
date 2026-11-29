@@ -1539,7 +1539,7 @@ const AnnotationMultihubPause = "multihub.argoproj.io/pause"
 // multihubPause reads the pause annotation: all hubs, or the listed ones.
 func multihubPause(app *appv1.Application) (all bool, hubs []string) {
 	for _, h := range strings.FieldsFunc(app.Annotations[AnnotationMultihubPause], func(r rune) bool { return r == ',' || r == ' ' || r == '\n' || r == '\t' }) {
-		if h == "all" {
+		if strings.EqualFold(h, "all") {
 			all = true
 		} else {
 			hubs = append(hubs, h)
@@ -1555,6 +1555,44 @@ const EventReasonMultihubPauseUnknownHub = "MultihubPauseUnknownHub"
 // multihubCheckPause warns (once per change) when app's pause annotation
 // names hubs that aren't known.
 func (ctrl *ApplicationController) multihubCheckPause(ctx context.Context, app *appv1.Application) {
+	_, named := multihubPause(app)
+	server, _, shared := ctrl.multihubLifecycleScope(ctx, app)
+	if len(named) == 0 || !shared {
+		ctrl.multihubPauseWarned.Delete(app.QualifiedName())
+		return
+	}
+	m, _ := ctrl.multihubMembership.Current()
+	records, ok := ctrl.multihub.HubRecords(server)
+	if !ok {
+		return // not known yet: no verdict
+	}
+	known := map[string]bool{ctrl.multihub.HubID(): true}
+	for _, e := range m.Members {
+		known[e.ID] = true
+	}
+	for _, r := range records {
+		known[r.ID] = true
+	}
+	var unknown []string
+	for _, h := range named {
+		if !known[h] {
+			unknown = append(unknown, h)
+		}
+	}
+	slices.Sort(unknown)
+	unknown = slices.Compact(unknown)
+	list := strings.Join(unknown, ", ")
+	if prev, _ := ctrl.multihubPauseWarned.Load(app.QualifiedName()); prev == list {
+		return
+	}
+	if len(unknown) == 0 {
+		ctrl.multihubPauseWarned.Delete(app.QualifiedName())
+		return
+	}
+	ctrl.multihubPauseWarned.Store(app.QualifiedName(), list)
+	msg := fmt.Sprintf("the %s annotation names %s, which isn't a declared or known hub, so it pauses nothing there (a typo?)", AnnotationMultihubPause, list)
+	log.WithFields(applog.GetAppLogFields(app)).WithField("multihub.hub", ctrl.multihub.HubID()).Warn("multihub: " + msg)
+	ctrl.logAppEvent(ctx, app, argo.EventInfo{Type: corev1.EventTypeWarning, Reason: EventReasonMultihubPauseUnknownHub}, msg)
 }
 
 // multihubDefinition is app's definition as voted (C9): the fingerprint and
