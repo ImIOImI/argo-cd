@@ -372,7 +372,15 @@ func (ctrl *ApplicationController) multihubClaimOrphan(ctx context.Context, app 
 	if err != nil {
 		return fail(err)
 	}
-	claim, err := ctrl.multihub.ClaimOrphan(ctx, server, key)
+	// Checked only once there's an orphan: it reads the votes.
+	mayTakeOver := func() bool {
+		ok, why := ctrl.multihubMayTakeOver(ctx, app)
+		if !ok {
+			log.WithFields(applog.GetAppLogFields(app)).WithField("multihub.reason", why).Info("multihub: not taking over another hub's orphaned operation")
+		}
+		return ok
+	}
+	claim, err := ctrl.multihub.ClaimOrphanIf(ctx, server, key, mayTakeOver)
 	if err != nil {
 		return fail(err)
 	}
@@ -1205,6 +1213,25 @@ func (ctrl *ApplicationController) multihubLifecycleGate(ctx context.Context, ap
 			return false, "paused on this hub by the " + AnnotationMultihubPause + " annotation"
 		}
 	}
+	return ctrl.multihubAgreementGate(ctx, app, pausedHubs)
+}
+
+// multihubMayTakeOver: may this hub take over another hub's orphaned
+// operation on app (C9)? Only if it may sync the app, except that pause:
+// all doesn't stop it (a running operation finishes, even across a hub's
+// death). A hub named in the pause, or outvoted, would finish the operation
+// with its own copy of the app, so it never does.
+func (ctrl *ApplicationController) multihubMayTakeOver(ctx context.Context, app *appv1.Application) (bool, string) {
+	_, pausedHubs := multihubPause(app)
+	if slices.Contains(pausedHubs, ctrl.multihub.HubID()) {
+		return false, "paused on this hub by the " + AnnotationMultihubPause + " annotation"
+	}
+	return ctrl.multihubAgreementGate(ctx, app, pausedHubs)
+}
+
+// multihubAgreementGate is the lifecycle gate after the pause annotation:
+// presence, removal and definition agreement, not counting pausedHubs.
+func (ctrl *ApplicationController) multihubAgreementGate(ctx context.Context, app *appv1.Application, pausedHubs []string) (bool, string) {
 	server, key, shared := ctrl.multihubLifecycleScope(ctx, app)
 	if !shared {
 		return true, ""

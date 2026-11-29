@@ -144,6 +144,13 @@ func (c *Coordinator) CurrentOperation(ctx context.Context, server string, key K
 // ClaimOrphan takes over another hub's running operation once that hub's
 // lease has expired (or was released without finishing).
 func (c *Coordinator) ClaimOrphan(ctx context.Context, server string, key Key) (Claim, error) {
+	return c.ClaimOrphanIf(ctx, server, key, nil)
+}
+
+// ClaimOrphanIf is ClaimOrphan, asking allow (if set) only once there is an
+// orphan to claim, so its cost is paid only then. allow returning false
+// leaves the orphan for another hub (ClaimNone).
+func (c *Coordinator) ClaimOrphanIf(ctx context.Context, server string, key Key, allow func() bool) (Claim, error) {
 	if c == nil {
 		return Claim{Event: ClaimNone}, nil
 	}
@@ -179,6 +186,9 @@ func (c *Coordinator) ClaimOrphan(ctx context.Context, server string, key Key) (
 		// Not ours to claim: nothing mirrored, finished, or our own (the
 		// operation processor resumes it).
 		if !ok || !m.Running || m.Hub == c.cfg.HubID {
+			return Claim{Event: ClaimNone, Mirror: m}, nil
+		}
+		if allow != nil && !allow() {
 			return Claim{Event: ClaimNone, Mirror: m}, nil
 		}
 		take(lease, c.cfg.HubID, c.cfg.LeaseDuration, now)
