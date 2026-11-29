@@ -9,6 +9,7 @@ package multihub
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -41,8 +42,9 @@ type leaseWatch struct {
 }
 
 type leaseWatches struct {
-	mu sync.Mutex
-	m  map[string]*leaseWatch
+	mu       sync.Mutex
+	m        map[string]*leaseWatch
+	handlers []LeaseHandler
 }
 
 // Cached returns the cached view of key's Lease on server. ok is false if the
@@ -107,6 +109,20 @@ func (c *Coordinator) watch(server string) *leaseWatch {
 	_ = w.informer.SetWatchErrorHandlerWithContext(func(_ context.Context, _ *cache.Reflector, _ error) {
 		w.lastErr.Store(c.now().UnixNano())
 	})
+	handlers := slices.Clone(c.watches.handlers)
+	if len(handlers) > 0 {
+		notify := func(obj any) {
+			if lease, ok := obj.(*coordinationv1.Lease); ok {
+				for _, h := range handlers {
+					h(server, lease)
+				}
+			}
+		}
+		_, _ = w.informer.AddEventHandler(cache.ResourceEventHandlerFuncs{
+			AddFunc:    notify,
+			UpdateFunc: func(_, obj any) { notify(obj) },
+		})
+	}
 	go w.informer.Run(w.stop)
 	if c.watches.m == nil {
 		c.watches.m = map[string]*leaseWatch{}
@@ -145,8 +161,31 @@ type LeaseHandler func(server string, lease *coordinationv1.Lease)
 
 // OnLeaseChange registers h for Leases on every destination watched from now
 // on (call it before the first Cached/HubRecords call for a server).
-func (c *Coordinator) OnLeaseChange(h LeaseHandler) {}
+func (c *Coordinator) OnLeaseChange(h LeaseHandler) {
+	if c == nil {
+		return
+	}
+	c.watches.mu.Lock()
+	defer c.watches.mu.Unlock()
+	c.watches.handlers = append(c.watches.handlers, h)
+}
 
 // FibonacciDelay is the step-th wait (from 0) of a Fibonacci backoff in
 // seconds, 1, 1, 2, 3, 5, 8, ..., capped at max (if max > 0).
-func FibonacciDelay(step int, max time.Duration) time.Duration { return 0 }
+func FibonacciDelay(step int, max time.Duration) time.Duration {
+	a, b := int64(1), int64(1)
+	for i := 0; i < step; i++ {
+		a, b = b, a+b
+		if max > 0 && time.Duration(a)*time.Second >= max {
+			return max
+		}
+		if a > int64(time.Duration(1<<62)/time.Second) {
+			break // stays finite; capped below
+		}
+	}
+	d := time.Duration(a) * time.Second
+	if max > 0 && d > max {
+		return max
+	}
+	return d
+}
