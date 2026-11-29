@@ -2231,3 +2231,32 @@ func TestMultihubDeletingAppCastsNoPresentVote(t *testing.T) {
 	votes, _ := f.votes(t)
 	assert.NotContains(t, votes, "hub-b")
 }
+
+// Re-adding a removed app (deliberately, in Git): once a quorum of hubs sees
+// it again after the removal, the removal record is cleared and it syncs.
+// Presence from before the removal doesn't count.
+func TestMultihubReAddedAppSyncsOnceAQuorumSeesItAgain(t *testing.T) {
+	f, app := lifecycleFixture(t)
+	server, key := f.target(t)
+	fp := multihubFingerprint(app, server)
+	require.NoError(t, f.hubA.CastVote(t.Context(), server, key, true, fp))
+	f.ctrl.multihubCastPresent(t.Context(), app)
+	time.Sleep(10 * time.Millisecond)
+	require.NoError(t, f.hubA.MarkRemoved(t.Context(), server, key))
+
+	ok, why := f.ctrl.multihubLifecycleGate(t.Context(), app)
+	assert.False(t, ok, "votes from before the removal don't count")
+	assert.Contains(t, why, "removed")
+
+	// Both hubs see it again (their votes change, so they're re-dated).
+	time.Sleep(10 * time.Millisecond)
+	require.NoError(t, f.hubA.CastVote(t.Context(), server, key, false, ""))
+	require.NoError(t, f.hubA.CastVote(t.Context(), server, key, true, fp))
+	require.NoError(t, f.ctrl.multihub.CastVote(t.Context(), server, key, false, ""))
+	f.ctrl.multihubCastPresent(t.Context(), app)
+
+	ok, why = f.ctrl.multihubLifecycleGate(t.Context(), app)
+	assert.True(t, ok, why)
+	_, removed := f.votes(t)
+	assert.Nil(t, removed, "the removal record is cleared")
+}

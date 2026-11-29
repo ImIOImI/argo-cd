@@ -143,3 +143,13 @@ func TallyVotes(votes map[string]Vote, r Resolved) Tally {
 	t.AbsentAgreed = r.Quorum > 0 && len(t.Absent) >= r.Quorum
 	return t
 }
+
+// ClearRemoved removes the removal record, but only if it is still the one
+// recorded at (a newer removal is kept). It reports whether it cleared it.
+func (c *Coordinator) ClearRemoved(ctx context.Context, server string, key Key, at time.Time) (bool, error) {
+	return false, nil
+}
+
+// PresentSince lists the active members of r whose present vote is dated
+// after t, i.e. who saw the app (again) since then.
+func PresentSince(votes map[string]Vote, r Resolved, t time.Time) []string { return nil }

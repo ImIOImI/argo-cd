@@ -95,3 +95,38 @@ func TestDisabledCoordinatorVotes(t *testing.T) {
 	assert.Empty(t, v)
 	assert.Nil(t, r)
 }
+
+func TestClearRemovedOnlyClearsTheGivenRecord(t *testing.T) {
+	a, b, _, clk := twoHubs(t)
+	require.NoError(t, a.MarkRemoved(t.Context(), server, key))
+	_, first, err := a.CurrentVotes(t.Context(), server, key)
+	require.NoError(t, err)
+
+	clk.advance(time.Minute)
+	require.NoError(t, b.MarkRemoved(t.Context(), server, key)) // a newer removal
+	cleared, err := a.ClearRemoved(t.Context(), server, key, first.At)
+	require.NoError(t, err)
+	assert.False(t, cleared, "a newer removal is kept")
+
+	_, newer, err := a.CurrentVotes(t.Context(), server, key)
+	require.NoError(t, err)
+	cleared, err = a.ClearRemoved(t.Context(), server, key, newer.At)
+	require.NoError(t, err)
+	assert.True(t, cleared)
+	_, gone, err := a.CurrentVotes(t.Context(), server, key)
+	require.NoError(t, err)
+	assert.Nil(t, gone)
+}
+
+func TestPresentSince(t *testing.T) {
+	t0 := time.Date(2026, 11, 29, 0, 0, 0, 0, time.UTC)
+	votes := map[string]Vote{
+		"hub-a": {Present: true, At: t0.Add(time.Minute)},
+		"hub-b": {Present: true, At: t0.Add(-time.Minute)}, // before
+		"hub-c": {Present: false, At: t0.Add(time.Minute)},
+		"hub-w": {Present: true, At: t0.Add(time.Minute)}, // watching
+	}
+	r := resolvedActive("hub-a", "hub-b", "hub-c")
+	r.States["hub-w"] = StateWatching
+	assert.Equal(t, []string{"hub-a"}, PresentSince(votes, r, t0))
+}
