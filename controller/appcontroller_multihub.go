@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math/rand"
 	"slices"
 	"strings"
@@ -598,12 +599,20 @@ type multihubSharedResult struct {
 // gets deployed (C7/C9), with the destination resolved to server. Auto-sync
 // settings, labels and annotations are left out: they may differ per hub.
 func multihubFingerprint(app *appv1.Application, server string) string {
+	raw, _ := json.Marshal(multihubDefinitionOf(app, server))
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:16])
+}
+
+// multihubDefinitionOf is what the fingerprint covers: what to deploy and
+// where (not the sync policy's automation, nor annotations such as pause).
+func multihubDefinitionOf(app *appv1.Application, server string) any {
 	var syncOptions appv1.SyncOptions
 	var managedNS *appv1.ManagedNamespaceMetadata
 	if p := app.Spec.SyncPolicy; p != nil {
 		syncOptions, managedNS = p.SyncOptions, p.ManagedNamespaceMetadata
 	}
-	def := struct {
+	return struct {
 		Source            *appv1.ApplicationSource          `json:"source,omitempty"`
 		Sources           appv1.ApplicationSources          `json:"sources,omitempty"`
 		Server            string                            `json:"server"`
@@ -613,9 +622,6 @@ func multihubFingerprint(app *appv1.Application, server string) string {
 		ManagedNamespace  *appv1.ManagedNamespaceMetadata   `json:"managedNamespaceMetadata,omitempty"`
 		IgnoreDifferences []appv1.ResourceIgnoreDifferences `json:"ignoreDifferences,omitempty"`
 	}{app.Spec.Source, app.Spec.Sources, server, app.Spec.Destination.Namespace, app.Spec.Project, syncOptions, managedNS, app.Spec.IgnoreDifferences}
-	raw, _ := json.Marshal(def)
-	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:16])
 }
 
 // multihubShareable: C7 shares refreshes only where C1 can pin a revision
@@ -1162,7 +1168,8 @@ func (ctrl *ApplicationController) multihubCastPresent(ctx context.Context, app 
 	if !shared {
 		return
 	}
-	if err := ctrl.multihub.CastVote(ctx, server, key, true, multihubFingerprint(app, server)); err != nil {
+	fp, fields := multihubDefinition(app, server)
+	if err := ctrl.multihub.CastPresent(ctx, server, key, fp, fields); err != nil {
 		log.WithFields(applog.GetAppLogFields(app)).WithError(err).Debug("multihub: failed to record present vote")
 	}
 }
@@ -1189,6 +1196,15 @@ func (ctrl *ApplicationController) multihubLifecycleScope(ctx context.Context, a
 // Apps deploying into this hub's own cluster, and setups without a declared
 // membership, aren't gated.
 func (ctrl *ApplicationController) multihubLifecycleGate(ctx context.Context, app *appv1.Application) (bool, string) {
+	pauseAll, pausedHubs := multihubPause(app)
+	if ctrl.multihub.Enabled() {
+		if pauseAll {
+			return false, "paused on every hub by the " + AnnotationMultihubPause + " annotation"
+		}
+		if slices.Contains(pausedHubs, ctrl.multihub.HubID()) {
+			return false, "paused on this hub by the " + AnnotationMultihubPause + " annotation"
+		}
+	}
 	server, key, shared := ctrl.multihubLifecycleScope(ctx, app)
 	if !shared {
 		return true, ""
@@ -1217,11 +1233,45 @@ func (ctrl *ApplicationController) multihubLifecycleGate(ctx context.Context, ap
 			return false, "can't clear the removal record: " + err.Error()
 		}
 	}
-	t := multihub.TallyVotes(votes, resolved)
-	if !t.PresentAgreed {
-		return false, fmt.Sprintf("waiting for a quorum of hubs to see this app: %d of %d active hubs (quorum %d) see it", len(t.Present), len(resolved.Active), t.Quorum)
+	// Count this hub with its current definition (its vote may lag).
+	fp, fields := multihubDefinition(app, server)
+	counted := maps.Clone(votes)
+	if counted == nil {
+		counted = map[string]multihub.Vote{}
 	}
-	return true, ""
+	counted[ctrl.multihub.HubID()] = multihub.Vote{Present: true, Fingerprint: fp, Fields: fields}
+	d := multihub.TallyDefinitions(counted, resolved, pausedHubs)
+	if d.Agreed(fp) {
+		return true, ""
+	}
+	var others []string
+	for _, g := range d.Groups {
+		if g.Fingerprint != fp {
+			others = append(others, fmt.Sprintf("%s differ on %s", strings.Join(g.Hubs, ", "), multihubFieldList(multihub.DifferingFields(fields, g.Fields))))
+		}
+	}
+	if w := d.Winner(); w != nil {
+		return false, fmt.Sprintf("outvoted: %d of %d counted hubs (quorum %d) have a different definition of this app (%s); this hub's copy is paused until it matches",
+			len(w.Hubs), len(d.Counted), d.Quorum, strings.Join(others, "; "))
+	}
+	if len(others) > 0 {
+		return false, fmt.Sprintf("paused: the hubs disagree on this app's definition and no definition has a quorum (%d counted hubs, quorum %d): %s",
+			len(d.Counted), d.Quorum, strings.Join(others, "; "))
+	}
+	mine := 0
+	if g := d.Group(fp); g != nil {
+		mine = len(g.Hubs)
+	}
+	return false, fmt.Sprintf("waiting for a quorum of hubs to see this app: %d of %d active hubs (quorum %d) see it", mine, len(d.Counted), d.Quorum)
+}
+
+// multihubFieldList: field names for a message ("an unknown field" if none
+// were recorded, e.g. a vote from an older hub).
+func multihubFieldList(fields []string) string {
+	if len(fields) == 0 {
+		return "an unrecorded field"
+	}
+	return strings.Join(fields, ", ")
 }
 
 // multihubRemovalGate decides whether this hub may go on deleting app's
@@ -1340,9 +1390,13 @@ func (ctrl *ApplicationController) multihubRecheckVotes(server string, key multi
 	self := ctrl.multihub.HubID()
 	app := ctrl.multihubLocalApp(key.InstanceName)
 	mine := app != nil
+	myFP := ""
+	if mine {
+		myFP = multihubFingerprint(app, server)
+	}
 	disagree := false
 	for hub, v := range votes {
-		if hub != self && v.Present != mine {
+		if hub != self && (v.Present != mine || (mine && v.Fingerprint != myFP)) {
 			disagree = true
 			break
 		}
@@ -1453,12 +1507,53 @@ const AnnotationMultihubPause = "multihub.argoproj.io/pause"
 
 // multihubPause reads the pause annotation: all hubs, or the listed ones.
 func multihubPause(app *appv1.Application) (all bool, hubs []string) {
-	return false, nil
+	for _, h := range strings.FieldsFunc(app.Annotations[AnnotationMultihubPause], func(r rune) bool { return r == ',' || r == ' ' || r == '\n' || r == '\t' }) {
+		if h == "all" {
+			all = true
+		} else {
+			hubs = append(hubs, h)
+		}
+	}
+	return all, hubs
 }
 
 // multihubDefinition is app's definition as voted (C9): the fingerprint and
 // a hash per field (source fields one level deep, e.g.
 // source.targetRevision or sources[1].path).
 func multihubDefinition(app *appv1.Application, server string) (string, map[string]string) {
-	return multihubFingerprint(app, server), nil
+	raw, _ := json.Marshal(multihubDefinitionOf(app, server))
+	var top map[string]json.RawMessage
+	_ = json.Unmarshal(raw, &top)
+	fields := map[string]string{}
+	hash := func(name string, v json.RawMessage) {
+		sum := sha256.Sum256(v)
+		fields[name] = hex.EncodeToString(sum[:4])
+	}
+	nested := func(prefix string, v json.RawMessage) {
+		var m map[string]json.RawMessage
+		if json.Unmarshal(v, &m) != nil {
+			hash(prefix, v)
+			return
+		}
+		for k, sub := range m {
+			hash(prefix+"."+k, sub)
+		}
+	}
+	for k, v := range top {
+		switch k {
+		case "source":
+			nested("source", v)
+		case "sources":
+			var list []json.RawMessage
+			_ = json.Unmarshal(v, &list)
+			for i, src := range list {
+				nested(fmt.Sprintf("sources[%d]", i), src)
+			}
+		case "server", "namespace":
+			hash("destination."+k, v)
+		default:
+			hash(k, v)
+		}
+	}
+	return multihubFingerprint(app, server), fields
 }

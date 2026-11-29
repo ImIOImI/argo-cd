@@ -2439,7 +2439,7 @@ func TestMultihubDefinitionHashesEachField(t *testing.T) {
 	fp, fields := multihubDefinition(app, test.FakeClusterURL)
 	assert.Equal(t, multihubFingerprint(app, test.FakeClusterURL), fp)
 	assert.Contains(t, fields, "source.repoURL")
-	assert.Contains(t, fields, "source.targetRevision")
+	assert.NotContains(t, fields, "source.targetRevision", "empty fields are left out")
 	assert.Contains(t, fields, "destination.server")
 	assert.Contains(t, fields, "project")
 	_, other := multihubDefinition(otherRevision(app), test.FakeClusterURL)
@@ -2456,7 +2456,7 @@ func TestMultihubPresentVoteCarriesTheDefinition(t *testing.T) {
 	f, app := lifecycleFixture(t)
 	f.ctrl.multihubCastPresent(t.Context(), app)
 	votes, _ := f.votes(t)
-	assert.Contains(t, votes["hub-b"].Fields, "source.targetRevision")
+	assert.Contains(t, votes["hub-b"].Fields, "source.repoURL")
 }
 
 // Two hubs with different definitions: neither syncs, and the reason names
