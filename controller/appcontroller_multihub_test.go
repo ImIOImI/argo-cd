@@ -2568,3 +2568,14 @@ func TestMultihubDefinitionDisagreementReChecks(t *testing.T) {
 	rf.ctrl.multihubOnVotes(server, &lease.Items[0])
 	assert.Len(t, rf.delays, 1)
 }
+
+func TestMultihubDivergenceMessageReads(t *testing.T) {
+	f, app := lifecycleFixtureWith(t, threeActive)
+	f.voteAs(t, "hub-a", otherRevision(app))
+	third := app.DeepCopy()
+	third.Spec.Source.Path = "elsewhere"
+	f.voteAs(t, "hub-c", third)
+	_, why := f.ctrl.multihubLifecycleGate(t.Context(), app)
+	assert.Contains(t, why, "hub-a differs on source.targetRevision")
+	assert.Contains(t, why, "hub-c differs on source.path")
+}
