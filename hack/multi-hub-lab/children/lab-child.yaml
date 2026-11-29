@@ -1,0 +1,22 @@
+# A child app of lab-parent (C9 pause-and-removal runs): lab-app's manifests
+# in namespace lab-child on the spoke, with cascade delete. Removing this file
+# from Git removes the app and its resources.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: lab-child
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/ImIOImI/argo-cd.git
+    targetRevision: spike/multi-hub
+    path: hack/multi-hub-lab/app
+  destination:
+    name: spoke
+    namespace: lab-child
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    syncOptions: [CreateNamespace=true]
