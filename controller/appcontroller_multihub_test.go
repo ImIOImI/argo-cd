@@ -2717,3 +2717,42 @@ func TestMultihubPausedReAddKeepsTheRemovalRecordUntilUnpaused(t *testing.T) {
 	_, removed = f.votes(t)
 	assert.Nil(t, removed)
 }
+
+// Takeover follows the sync rules: a hub that may not sync this app (named
+// in the pause, or outvoted on its definition) never takes over another
+// hub's orphaned operation, which it would finish with its own copy.
+func TestMultihubHubNamedInThePauseDoesNotTakeOver(t *testing.T) {
+	app := pinTestApp()
+	app.Annotations = map[string]string{AnnotationMultihubPause: "hub-b"}
+	f, _ := orphanFixture(t, app, &fakeData{apps: []runtime.Object{app, &defaultProj}})
+	assert.False(t, f.ctrl.multihubClaimOrphan(t.Context(), app))
+	assert.Nil(t, app.Operation)
+}
+
+// orphanWithMembership: orphanFixture under a declared membership of three
+// active hubs, with hub-a's and hub-c's definitions taken from defA and defC.
+func orphanWithMembership(t *testing.T, defA, defC func(*v1alpha1.Application) *v1alpha1.Application) (*multihubPinFixture, *v1alpha1.Application) {
+	t.Helper()
+	app := pinTestApp()
+	f, _ := orphanFixture(t, app, &fakeData{apps: []runtime.Object{app, &defaultProj}})
+	withMembership(t, f, threeActive)
+	server, _ := f.target(t)
+	require.Eventually(t, func() bool { _, ok := f.ctrl.multihub.HubRecords(server); return ok }, 10*time.Second, 20*time.Millisecond)
+	t.Cleanup(f.ctrl.multihub.StopWatches)
+	f.voteAs(t, "hub-a", defA(app))
+	f.voteAs(t, "hub-c", defC(app))
+	return f, app
+}
+
+func sameDefinition(a *v1alpha1.Application) *v1alpha1.Application { return a }
+
+func TestMultihubOutvotedHubDoesNotTakeOver(t *testing.T) {
+	f, app := orphanWithMembership(t, otherRevision, otherRevision)
+	assert.False(t, f.ctrl.multihubClaimOrphan(t.Context(), app))
+	assert.Nil(t, app.Operation)
+}
+
+func TestMultihubAgreeingHubTakesOver(t *testing.T) {
+	f, app := orphanWithMembership(t, sameDefinition, otherRevision)
+	assert.True(t, f.ctrl.multihubClaimOrphan(t.Context(), app), "hub-a and hub-b agree: a quorum")
+}
