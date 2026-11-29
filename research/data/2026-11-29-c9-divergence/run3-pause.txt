@@ -1,0 +1,27 @@
+=== 04:11:11 run 3: pause all (on every hub's copy)
+hub-a: pause all
+hub-b: pause all
+hub-c: pause all
+drifted lab-config at 04:11:32
+=== 04:12:32 60s after the drift
+hub-a: spike/multi-hub pause=all OutOfSync
+    last wait event: 04:11:32Z paused on every hub by the multihub.argoproj.io/pause annotation
+hub-b: spike/multi-hub pause=all OutOfSync
+    last wait event: 04:11:32Z paused on every hub by the multihub.argoproj.io/pause annotation
+hub-c: spike/multi-hub pause=all OutOfSync
+    last wait event: 04:11:32Z paused on every hub by the multihub.argoproj.io/pause annotation
+votes: {'hub-a': 'bffdb431@04:10:13', 'hub-b': 'bffdb431@04:10:14', 'hub-c': 'bffdb431@04:05:52'}
+spoke lab-config generation: drifted
+=== manual sync on hub-b while paused
+Error: Operation not started: paused on every hub by the multihub.argoproj.io/pause annotation
+=== 04:12:43 unpause
+reset on every hub
+=== 04:13:29 45s later
+hub-a: spike/multi-hub pause= Synced
+    last wait event: 04:11:32Z paused on every hub by the multihub.argoproj.io/pause annotation
+hub-b: spike/multi-hub pause= Synced
+    last wait event: 04:11:32Z paused on every hub by the multihub.argoproj.io/pause annotation
+hub-c: spike/multi-hub pause= Synced
+    last wait event: 04:11:32Z paused on every hub by the multihub.argoproj.io/pause annotation
+votes: {'hub-a': 'bffdb431@04:10:13', 'hub-b': 'bffdb431@04:10:14', 'hub-c': 'bffdb431@04:05:52'}
+spoke lab-config generation: 37

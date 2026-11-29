@@ -1,0 +1,18 @@
+=== 04:07:28 run 1: hub-a reads 4f6335c985976e936dd7cb6df5c7700e3939be25
+hub-a: revision 4f6335c985976e936dd7cb6df5c7700e3939be25
+hub-a: 4f6335c985976e936dd7cb6df5c7700e3939be25 pause= Synced
+hub-b: spike/multi-hub pause= Synced
+hub-c: spike/multi-hub pause= Synced
+votes: {'hub-a': '2f455de6@04:07:29', 'hub-b': 'bffdb431@04:07:30', 'hub-c': 'bffdb431@04:05:52'}
+spoke lab-config generation: 37
+=== 04:08:00 drift
+drifted lab-config at 04:08:00
+hub-a: 4f6335c985976e936dd7cb6df5c7700e3939be25 pause= Synced
+    last wait event: 04:08:00Z outvoted: 2 of 3 counted hubs (quorum 2) have a different definition of this app (hub-b, hub-c differ on source.targetRevision); this hub's copy is paused until it matches
+hub-b: spike/multi-hub pause= Synced
+hub-c: spike/multi-hub pause= Synced
+votes: {'hub-a': '2f455de6@04:07:29', 'hub-b': 'bffdb431@04:07:30', 'hub-c': 'bffdb431@04:05:52'}
+spoke lab-config generation: 37
+hub-a ops since drift: 2026-11-28T03:49:14Z Succeeded by={"automated":true}
+hub-b ops since drift: 2026-11-29T04:08:16Z Succeeded by={"automated":true}
+hub-c ops since drift: 2026-11-22T16:13:29Z Succeeded by={"automated":true}

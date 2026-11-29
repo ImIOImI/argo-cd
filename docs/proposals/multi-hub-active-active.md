@@ -415,7 +415,11 @@ stringData:
   fingerprint doesn't count toward agreement, which gives a deliberate way
   to let one hub's definition win while the other is fixed.
 
-Not built yet. C7 builds the fingerprint they all need.
+*Status (2026-11-29): built. A sync needs a quorum of counted hubs on the
+same definition (outvoted hubs pause; with no quorum, all hubs pause). The
+pause is the `multihub.argoproj.io/pause` annotation in Git (`all` or hub
+ids) and blocks every new operation, manual ones included. See
+[research/2026-11-29-c9-divergence.md](../../research/2026-11-29-c9-divergence.md).*
 
 ## Spike plan
 

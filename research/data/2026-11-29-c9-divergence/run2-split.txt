@@ -1,0 +1,25 @@
+=== 04:08:40 run 2: hub-b reads HEAD (three definitions)
+hub-b: revision HEAD
+=== 04:09:11 drift
+drifted lab-config at 04:09:11
+=== 04:10:11 60s after the drift
+hub-a: 4f6335c985976e936dd7cb6df5c7700e3939be25 pause= OutOfSync
+    last wait event: 04:09:11Z paused: the hubs disagree on this app's definition and no definition has a quorum (3 counted hubs, quorum 2): hub-b differ on source.targetRevision; hub-c differ on source.targetRevision
+hub-b: HEAD pause= Unknown
+hub-c: spike/multi-hub pause= OutOfSync
+    last wait event: 04:09:11Z paused: the hubs disagree on this app's definition and no definition has a quorum (3 counted hubs, quorum 2): hub-a differ on source.targetRevision; hub-b differ on source.targetRevision
+votes: {'hub-a': '2f455de6@04:07:29', 'hub-b': '5a953edd@04:08:41', 'hub-c': 'bffdb431@04:05:52'}
+spoke lab-config generation: drifted
+=== 04:10:12 reset: all hubs agree again
+reset on every hub
+=== 04:10:58 45s later
+hub-a: spike/multi-hub pause= Synced
+    last wait event: 04:09:11Z paused: the hubs disagree on this app's definition and no definition has a quorum (3 counted hubs, quorum 2): hub-b differ on source.targetRevision; hub-c differ on source.targetRevision
+hub-b: spike/multi-hub pause= Synced
+hub-c: spike/multi-hub pause= Synced
+    last wait event: 04:09:11Z paused: the hubs disagree on this app's definition and no definition has a quorum (3 counted hubs, quorum 2): hub-a differ on source.targetRevision; hub-b differ on source.targetRevision
+votes: {'hub-a': 'bffdb431@04:10:13', 'hub-b': 'bffdb431@04:10:14', 'hub-c': 'bffdb431@04:05:52'}
+spoke lab-config generation: 37
+hub-a last op: 2026-11-29T04:10:13Z Succeeded
+hub-b last op: 2026-11-29T04:08:16Z Succeeded
+hub-c last op: 2026-11-22T16:13:29Z Succeeded

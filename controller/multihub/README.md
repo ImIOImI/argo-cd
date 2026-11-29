@@ -140,6 +140,7 @@ Revision-pin decisions use the same fields with `multihub.path=pin`, plus
 | `MultihubOverrideCleared` | Normal | a user's sync to the targetRevision on this hub cleared it |
 | `MultihubAutoSyncPaused` | Normal | this hub's auto-sync stood down because of an override (once per change) |
 | `MultihubOperationTakenOver` | Normal | this hub's in-progress operation was taken over by another hub; this hub now shows that hub's state |
+| `MultihubLifecycleWaiting` | Normal | the app isn't syncing or being removed because the hubs don't agree yet, disagree on its definition, or it's paused (once per change of the reason) |
 
 A takeover by the claim path also raises `MultihubLeaseTakeover`, and the
 operation carries `info: multihub=taken over from <hub>`. A failed mirror
@@ -166,6 +167,30 @@ sum by (hub) (rate(argocd_multihub_lease_decisions_total{event=~"error|release_e
 No per-app labels, to keep cardinality bounded. Per-app detail is in the
 logs and Events.
 
+### Pausing an app
+
+Set the annotation on the Application **in Git**, so every hub gets it:
+
+```yaml
+metadata:
+  annotations:
+    multihub.argoproj.io/pause: all      # no hub syncs this app
+    # or: multihub.argoproj.io/pause: hub-b   # only hub-b pauses; its vote doesn't count
+```
+
+A paused hub starts no new operations: no auto-sync, no self-heal, and no
+manual sync (refused with the reason). An operation already running
+finishes. The annotation isn't part of the definition fingerprint, so
+adding it doesn't make the hubs diverge. Naming the odd hub lets the other
+hubs' definition win while that hub is fixed. Removal (deletion) isn't
+paused.
+
+Hubs that disagree on the definition pause by themselves. A definition
+needs a quorum of the counted hubs: unanimous with 1–2, a majority with
+3 or more. A hub outvoted by a quorum pauses its own copy, and with no
+quorum for any definition every hub pauses. The Event names the hubs and
+the differing fields.
+
 ### State on the destination
 
 `kubectl -n argocd-coordination get lease <installationID>.<app> -o yaml`
@@ -185,4 +210,7 @@ shows:
   `base64(gzip(header JSON + "\n" + OperationState JSON))`, where the header
   is `{"hub","generation","running"}`. Capped at 200KiB. To decode it:
   `kubectl ... -o jsonpath='{.metadata.annotations.multihub\.argoproj\.io/operation}' | base64 -d | gunzip`
-  (or `hack/multi-hub-lab/opstate.sh`).
+  (or `hack/multi-hub-lab/opstate.sh`);
+- each hub's vote (`vote.multihub.argoproj.io/<hub>`: `present`, the
+  definition `fingerprint`, a hash per definition field, `at`) and the
+  removal record (`multihub.argoproj.io/removed`).
