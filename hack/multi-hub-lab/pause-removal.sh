@@ -25,7 +25,7 @@ case "$cmd" in
         else gone[$h]=1; echo "$(date -u +%T) $h: lab-child gone"; fi
       done
       if [ -z "${gone[spoke]:-}" ]; then
-        if [ -z "$(kubectl --context kind-spoke -n lab-child get cm,deploy --no-headers 2>/dev/null)" ]; then
+        if ! kubectl --context kind-spoke -n lab-child get cm/lab-config deploy/lab-pause >/dev/null 2>&1; then
           gone[spoke]=1; echo "$(date -u +%T) spoke: lab-child's resources gone"
         else all=0; fi
       fi

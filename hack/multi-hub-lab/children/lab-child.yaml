@@ -6,6 +6,8 @@ kind: Application
 metadata:
   name: lab-child
   namespace: argocd
+  annotations:
+    multihub.argoproj.io/pause: all
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:
