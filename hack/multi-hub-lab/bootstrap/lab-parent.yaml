@@ -8,8 +8,6 @@ kind: Application
 metadata:
   name: lab-parent
   namespace: argocd
-  annotations:
-    multihub.argoproj.io/pause: all
 spec:
   project: default
   source:
