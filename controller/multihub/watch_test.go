@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	coordinationv1 "k8s.io/api/coordination/v1"
 	"k8s.io/apimachinery/pkg/watch"
 	k8stesting "k8s.io/client-go/testing"
 )
@@ -92,4 +93,39 @@ func TestDisabledCoordinatorCacheIsNeverOK(t *testing.T) {
 	_, ok := c.Cached(server, key)
 	assert.False(t, ok)
 	c.StopWatches()
+}
+
+func TestFibonacciDelay(t *testing.T) {
+	want := []time.Duration{1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89}
+	for i, w := range want {
+		assert.Equal(t, w*time.Second, FibonacciDelay(i, 0), "step %d", i)
+	}
+	assert.Equal(t, 90*time.Second, FibonacciDelay(11, 90*time.Second), "capped at the regular period")
+	assert.Equal(t, 90*time.Second, FibonacciDelay(500, 90*time.Second), "no overflow")
+	assert.Equal(t, time.Second, FibonacciDelay(-1, 0))
+}
+
+func TestOnLeaseChangeSeesAnotherHubsVote(t *testing.T) {
+	a, b, _, _ := twoHubs(t)
+	t.Cleanup(b.StopWatches)
+	seen := make(chan map[string]Vote, 10)
+	b.OnLeaseChange(func(srv string, lease *coordinationv1.Lease) {
+		if srv == server && lease.Name == key.LeaseName() {
+			v, _ := VotesOf(lease)
+			seen <- v
+		}
+	})
+	_, _ = b.Cached(server, key) // starts the watch
+	require.Eventually(t, func() bool { return b.watchSynced(server) }, 10*time.Second, 20*time.Millisecond)
+
+	require.NoError(t, a.CastVote(t.Context(), server, key, true, "fp"))
+
+	require.Eventually(t, func() bool {
+		select {
+		case v := <-seen:
+			return v["hub-a"].Present
+		default:
+			return false
+		}
+	}, 10*time.Second, 20*time.Millisecond)
 }

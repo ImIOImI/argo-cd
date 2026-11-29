@@ -138,3 +138,15 @@ func (c *Coordinator) watchHealthy(server string) bool {
 	w := c.existing(server)
 	return w != nil && c.healthy(w)
 }
+
+// LeaseHandler is told about every Lease added or updated in a watched
+// destination's coordination namespace.
+type LeaseHandler func(server string, lease *coordinationv1.Lease)
+
+// OnLeaseChange registers h for Leases on every destination watched from now
+// on (call it before the first Cached/HubRecords call for a server).
+func (c *Coordinator) OnLeaseChange(h LeaseHandler) {}
+
+// FibonacciDelay is the step-th wait (from 0) of a Fibonacci backoff in
+// seconds, 1, 1, 2, 3, 5, 8, ..., capped at max (if max > 0).
+func FibonacciDelay(step int, max time.Duration) time.Duration { return 0 }
