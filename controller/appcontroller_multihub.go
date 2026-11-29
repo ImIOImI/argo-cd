@@ -1282,4 +1282,19 @@ const EventReasonMultihubLifecycleWaiting = "MultihubLifecycleWaiting"
 // multihubReportLifecycle logs (info when it changes) and raises one Event
 // per change for an app waiting on lifecycle agreement (C8).
 func (ctrl *ApplicationController) multihubReportLifecycle(ctx context.Context, app *appv1.Application, why string) {
+	hub := ctrl.multihub.HubID()
+	if ctrl.multihub.Telemetry().Metrics {
+		multihub.DecisionsTotal.WithLabelValues(hub, multihub.PathLifecycle, string(multihub.EventLifecycleWaiting)).Inc()
+	}
+	// The reason (with its counts) is the dedup key: a new count is news.
+	plan := ctrl.multihub.Reporter().Plan(app.QualifiedName(), multihub.PathLifecycle, multihub.EventLifecycleWaiting, why, why)
+	log.WithFields(applog.GetAppLogFields(app)).WithFields(log.Fields{
+		"multihub.hub":    hub,
+		"multihub.path":   multihub.PathLifecycle,
+		"multihub.event":  string(multihub.EventLifecycleWaiting),
+		"multihub.reason": why,
+	}).Log(plan.LogLevel, "multihub: "+why)
+	if plan.Event {
+		ctrl.logAppEvent(ctx, app, argo.EventInfo{Type: corev1.EventTypeNormal, Reason: EventReasonMultihubLifecycleWaiting}, why)
+	}
 }

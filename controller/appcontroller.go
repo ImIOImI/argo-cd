@@ -1444,7 +1444,7 @@ func (ctrl *ApplicationController) finalizeApplicationDeletion(ctx context.Conte
 	// multihub (C8): don't delete anything until a quorum of hubs agrees the
 	// app is gone. The finalizer stays; the next pass looks again.
 	if wait, why := ctrl.multihubRemovalGate(ctx, app); wait {
-		logCtx.Infof("Not deleting application resources yet: %s", why)
+		ctrl.multihubReportLifecycle(ctx, app, why)
 		return nil
 	}
 
@@ -3277,7 +3277,7 @@ func (ctrl *ApplicationController) autoSync(ctx context.Context, app *appv1.Appl
 		return nil, 0
 	}
 	if ok, why := ctrl.multihubLifecycleGate(ctx, app); !ok {
-		logCtx.Infof("Skipping auto-sync: %s", why)
+		ctrl.multihubReportLifecycle(ctx, app, why)
 		return nil, 0
 	}
 

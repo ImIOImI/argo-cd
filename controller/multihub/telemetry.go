@@ -130,7 +130,7 @@ func (r *Reporter) Plan(app, path string, ev Event, holder, reason string) Repor
 		return Report{LogLevel: level(r.cfg.LogLifecycle)}
 	case EventRenewed:
 		return Report{LogLevel: level(r.cfg.LogRenewals)}
-	case EventHeld, EventSettling, EventFollowing, EventOverridden:
+	case EventHeld, EventSettling, EventFollowing, EventOverridden, EventLifecycleWaiting:
 		changed := r.changed(k, ev, holder, "")
 		lvl := log.DebugLevel
 		switch r.cfg.LogDenials {
@@ -143,7 +143,7 @@ func (r *Reporter) Plan(app, path string, ev Event, holder, reason string) Repor
 		}
 		// A waiting operation is something a user started, and a paused
 		// auto-sync leaves an OutOfSync app alone: tell them why.
-		return Report{LogLevel: lvl, Event: r.cfg.Events && changed && (path == PathOperation || ev == EventOverridden)}
+		return Report{LogLevel: lvl, Event: r.cfg.Events && changed && (path == PathOperation || ev == EventOverridden || ev == EventLifecycleWaiting)}
 	case EventError, EventReleaseError, EventMirrorError:
 		// The reason is part of the key: a different error is news.
 		changed := r.changed(k, ev, holder, reason)
