@@ -1204,7 +1204,15 @@ func (ctrl *ApplicationController) multihubLifecycleGate(ctx context.Context, ap
 		return false, "can't read the hubs' votes: " + err.Error()
 	}
 	if removed != nil {
-		return false, fmt.Sprintf("a quorum of hubs removed this app (recorded by %s at %s)", removed.By, removed.At.Format(time.RFC3339))
+		// Re-added in Git: a quorum seeing it again since the removal clears
+		// the record. Earlier presence doesn't count.
+		if again := multihub.PresentSince(votes, resolved, removed.At); resolved.Quorum == 0 || len(again) < resolved.Quorum {
+			return false, fmt.Sprintf("a quorum of hubs removed this app (recorded by %s at %s); %d of %d active hubs have seen it again since (quorum %d)",
+				removed.By, removed.At.Format(time.RFC3339), len(again), len(resolved.Active), resolved.Quorum)
+		}
+		if _, err := ctrl.multihub.ClearRemoved(ctx, server, key, removed.At); err != nil {
+			return false, "can't clear the removal record: " + err.Error()
+		}
 	}
 	t := multihub.TallyVotes(votes, resolved)
 	if !t.PresentAgreed {

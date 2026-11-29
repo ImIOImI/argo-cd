@@ -147,9 +147,31 @@ func TallyVotes(votes map[string]Vote, r Resolved) Tally {
 // ClearRemoved removes the removal record, but only if it is still the one
 // recorded at (a newer removal is kept). It reports whether it cleared it.
 func (c *Coordinator) ClearRemoved(ctx context.Context, server string, key Key, at time.Time) (bool, error) {
-	return false, nil
+	if c == nil {
+		return false, nil
+	}
+	cleared := false
+	err := c.updateLeaseAnnotations(ctx, server, key, false, func(a map[string]string) bool {
+		var r Removal
+		if json.Unmarshal([]byte(a[AnnotationRemoved]), &r) != nil || !r.At.Equal(at) {
+			return false
+		}
+		delete(a, AnnotationRemoved)
+		cleared = true
+		return true
+	})
+	return cleared, err
 }
 
 // PresentSince lists the active members of r whose present vote is dated
 // after t, i.e. who saw the app (again) since then.
-func PresentSince(votes map[string]Vote, r Resolved, t time.Time) []string { return nil }
+func PresentSince(votes map[string]Vote, r Resolved, t time.Time) []string {
+	var out []string
+	for _, id := range r.Active {
+		if v, ok := votes[id]; ok && v.Present && v.At.After(t) {
+			out = append(out, id)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
