@@ -178,10 +178,11 @@ func level(on bool) log.Level {
 const (
 	PathAutoSync  = "auto-sync"
 	PathOperation = "operation"
-	PathPin       = "pin"      // revision pin decisions (event = PinEvent)
-	PathTakeover  = "takeover" // claiming another hub's orphaned operation (C3)
-	PathOverride  = "override" // manual pins that pause automated syncs (C5)
-	PathRefresh   = "refresh"  // shared refresh (C7)
+	PathPin       = "pin"       // revision pin decisions (event = PinEvent)
+	PathTakeover  = "takeover"  // claiming another hub's orphaned operation (C3)
+	PathOverride  = "override"  // manual pins that pause automated syncs (C5)
+	PathRefresh   = "refresh"   // shared refresh (C7)
+	PathLifecycle = "lifecycle" // app arrival/removal agreement (C8)
 )
 
 // DecisionsTotal counts every lease decision by hub, code path and event.

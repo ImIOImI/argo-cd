@@ -1274,3 +1274,12 @@ func (ctrl *ApplicationController) multihubOnAppDeleted(ctx context.Context, app
 		log.WithFields(applog.GetAppLogFields(app)).WithError(err).Warn("multihub: failed to record absent vote for a deleted app")
 	}
 }
+
+// EventReasonMultihubLifecycleWaiting: an app waits for a quorum of hubs to
+// agree it appeared (before syncing) or is gone (before deleting).
+const EventReasonMultihubLifecycleWaiting = "MultihubLifecycleWaiting"
+
+// multihubReportLifecycle logs (info when it changes) and raises one Event
+// per change for an app waiting on lifecycle agreement (C8).
+func (ctrl *ApplicationController) multihubReportLifecycle(ctx context.Context, app *appv1.Application, why string) {
+}

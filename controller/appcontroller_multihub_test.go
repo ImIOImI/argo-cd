@@ -2272,3 +2272,24 @@ func TestMultihubAppDeletedWithoutCascadeVotesAbsent(t *testing.T) {
 	votes, _ = f.votes(t)
 	assert.False(t, votes["hub-b"].Present, "its copy is gone: absent, so the other hubs' removal isn't blocked")
 }
+
+func TestMultihubLifecycleWaitingIsShownOnTheApp(t *testing.T) {
+	f, app := lifecycleFixture(t)
+	f.refresh(t, app, CompareWithLatest) // waits: only hub-b sees it
+	f.refresh(t, app, CompareWithLatest) // still waiting, same reason
+
+	events := appEvents(f.ctrl, EventReasonMultihubLifecycleWaiting)
+	require.Len(t, events, 1, "once per change, not every refresh")
+	assert.Equal(t, corev1.EventTypeNormal, events[0].Type)
+	assert.Contains(t, events[0].Message, "1 of 2")
+}
+
+func TestMultihubRemovalWaitingIsShownOnTheApp(t *testing.T) {
+	f, app, _ := deletingFixture(t)
+	server, key := f.target(t)
+	require.NoError(t, f.hubA.CastVote(t.Context(), server, key, true, "fp"))
+	f.finalize(t, app)
+	events := appEvents(f.ctrl, EventReasonMultihubLifecycleWaiting)
+	require.Len(t, events, 1)
+	assert.Contains(t, events[0].Message, "gone")
+}

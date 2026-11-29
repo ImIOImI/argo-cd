@@ -250,3 +250,14 @@ func TestOverriddenRaisesOneEventPerChange(t *testing.T) {
 	assert.False(t, repeat.Event)
 	assert.True(t, r.Plan("a", PathOverride, EventOverridden, "hub-a", "sync to ded013c by bob").Event, "a different override is news")
 }
+
+func TestLifecycleWaitingRaisesOneEventPerChange(t *testing.T) {
+	r := NewReporter(Telemetry{LogDenials: DenialLogChanges, Events: true})
+	why := "waiting for a quorum of hubs to see this app: 1 of 3"
+	first := r.Plan("a", PathLifecycle, EventLifecycleWaiting, why, why)
+	assert.Equal(t, log.InfoLevel, first.LogLevel)
+	assert.True(t, first.Event)
+	assert.False(t, r.Plan("a", PathLifecycle, EventLifecycleWaiting, why, why).Event, "repeat")
+	next := "waiting for a quorum of hubs to see this app: 2 of 4"
+	assert.True(t, r.Plan("a", PathLifecycle, EventLifecycleWaiting, next, next).Event, "the counts changed")
+}
