@@ -1,0 +1,10 @@
+hub-a: spike/multi-hub pause=hub-b Synced
+hub-b: spike/multi-hub pause=hub-b Synced
+hub-c: spike/multi-hub pause=hub-b Synced
+Exception ignored on flushing sys.stdout:
+BrokenPipeError: [Errno 32] Broken pipe
+application.argoproj.io/lab-app patched
+manual sync requested on hub-a at 16:06:43Z
+hook running: lab-presync-008dedd-presync-1795968403 at 16:06:45Z
+mirror hub=hub-a gen=62 running=True phase=Running startedAt=2026-11-29T16:06:43Z | waiting for completion of hook batch/Job/lab-presync-008dedd-presync-1795968403
+hub-a controller stopped at 16:07:02Z

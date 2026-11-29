@@ -419,7 +419,11 @@ stringData:
 same definition (outvoted hubs pause; with no quorum, all hubs pause). The
 pause is the `multihub.argoproj.io/pause` annotation in Git (`all` or hub
 ids) and blocks every new operation, manual ones included. See
-[research/2026-11-29-c9-divergence.md](../../research/2026-11-29-c9-divergence.md).*
+[research/2026-11-29-c9-divergence.md](../../research/2026-11-29-c9-divergence.md).
+Follow-up, same day: a pause doesn't block removal (pause the parent to
+hold one back). Only a hub that may sync an app takes over its orphaned
+operation (`pause: all` still lets one finish). Dry-runs run while paused.
+See [research/2026-11-29-c9-pause-behaviours.md](../../research/2026-11-29-c9-pause-behaviours.md).*
 
 ## Spike plan
 

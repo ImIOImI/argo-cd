@@ -1,0 +1,12 @@
+16:03:53
+hub-a Running startedAt=2026-11-29T16:01:04Z finishedAt=None by=lab-manual-sync rev=  op-pending=True | None
+hub-b Error startedAt=2026-11-29T04:12:33Z finishedAt=2026-11-29T04:12:33Z by=lab rev=  op-pending=False | Operation not started: paused on every hub by the multihub.argoproj.io/pause annotation
+hub-c Succeeded startedAt=2026-11-22T16:11:02Z finishedAt=2026-11-22T16:13:29Z by=auto rev=31bf6c4  op-pending=False | successfully synced (all tasks run)
+lease holder=hub-a gen=61 renew=2026-11-29T16:01:04.308690Z
+mirror hub=hub-a gen=60 running=False phase=Succeeded startedAt=2026-11-29T16:00:48Z | successfully synced (all tasks run)
+hook jobs:
+lab-presync-4f6335c-presync-1795925280   2026-11-29T04:08:00Z   1
+lab-presync-008dedd-presync-1795967913   2026-11-29T15:58:33Z   1
+lab-presync-008dedd-presync-1795968064   2026-11-29T16:01:06Z   1
+== hub-b takeover logs
+== hub-c takeover logs

@@ -1,0 +1,20 @@
+== run 4: dry-run while paused on every hub
+hub-a: pause all
+hub-b: pause all
+hub-c: pause all
+16:09:16 hub-b: started a sync (dryRun=true)
+hub-b: phase=Succeeded dryRun=true message=successfully synced (no more tasks)
+16:09:17 hub-b: started a sync (dryRun=false)
+hub-b: phase=Error dryRun= message=Operation not started: paused on every hub by the multihub.argoproj.io/pause annotation
+== run 5: a typo and ALL
+hub-a: pause hub-x, hub-c
+hub-b: pause hub-x, hub-c
+hub-c: pause hub-x, hub-c
+hub-a Warning 2026-11-29T16:09:20Z the multihub.argoproj.io/pause annotation names hub-x, which isn't a declared or known hub, so it pauses nothing there (a typo?)
+hub-b Warning 2026-11-29T16:09:20Z the multihub.argoproj.io/pause annotation names hub-x, which isn't a declared or known hub, so it pauses nothing there (a typo?)
+hub-c Warning 2026-11-29T16:09:20Z the multihub.argoproj.io/pause annotation names hub-x, which isn't a declared or known hub, so it pauses nothing there (a typo?)
+hub-a: pause ALL
+hub-b: pause ALL
+hub-c: pause ALL
+16:09:27 hub-a: started a sync (dryRun=false)
+hub-a: phase=Error dryRun= message=Operation not started: paused on every hub by the multihub.argoproj.io/pause annotation

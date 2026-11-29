@@ -140,6 +140,7 @@ Revision-pin decisions use the same fields with `multihub.path=pin`, plus
 | `MultihubOverrideCleared` | Normal | a user's sync to the targetRevision on this hub cleared it |
 | `MultihubAutoSyncPaused` | Normal | this hub's auto-sync stood down because of an override (once per change) |
 | `MultihubOperationTakenOver` | Normal | this hub's in-progress operation was taken over by another hub; this hub now shows that hub's state |
+| `MultihubPauseUnknownHub` | Warning | the `multihub.argoproj.io/pause` annotation names a hub that isn't declared or known, so it pauses nothing there (once per change) |
 | `MultihubLifecycleWaiting` | Normal | the app isn't syncing or being removed because the hubs don't agree yet, disagree on its definition, or it's paused (once per change of the reason) |
 
 A takeover by the claim path also raises `MultihubLeaseTakeover`, and the
@@ -179,11 +180,20 @@ metadata:
 ```
 
 A paused hub starts no new operations: no auto-sync, no self-heal, and no
-manual sync (refused with the reason). An operation already running
-finishes. The annotation isn't part of the definition fingerprint, so
-adding it doesn't make the hubs diverge. Naming the odd hub lets the other
-hubs' definition win while that hub is fixed. Removal (deletion) isn't
-paused.
+manual sync (refused with the reason). A dry-run still runs, as a preview.
+An operation already running finishes, and with `all` another hub takes it
+over if its hub dies. A hub named in the pause, or outvoted, never takes
+over. The annotation isn't part of the definition fingerprint, so adding it
+doesn't make the hubs diverge. Naming the odd hub lets the other hubs'
+definition win while that hub is fixed. `all` is matched in any case. A
+name that isn't a declared or known hub raises a `MultihubPauseUnknownHub`
+Warning.
+
+A pause doesn't stop **removal**: a paused app removed from Git is still
+removed once a quorum of hubs agrees it's gone (a paused hub still votes).
+To hold back a removal, pause the **parent** (the root app, or the
+ApplicationSet's template): a paused parent prunes nothing until it's
+unpaused. A parent needs `allowEmpty: true` to prune its last child.
 
 Hubs that disagree on the definition pause by themselves. A definition
 needs a quorum of the counted hubs: unanimous with 1–2, a majority with

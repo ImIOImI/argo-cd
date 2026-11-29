@@ -1,0 +1,26 @@
+16:07:51
+hub-a Running startedAt=2026-11-29T16:06:43Z finishedAt=None by=lab-manual-sync rev=008dedd  op-pending=True | waiting for completion of hook batch/Job/lab-presync-008dedd-presync-1795968403
+hub-b Error startedAt=2026-11-29T04:12:33Z finishedAt=2026-11-29T04:12:33Z by=lab rev=  op-pending=False | Operation not started: paused on every hub by the multihub.argoproj.io/pause annotation
+hub-c Running startedAt=2026-11-29T16:06:43Z finishedAt=None by=lab-manual-sync rev=008dedd info=multihub=taken over from hub-a op-pending=True | waiting for completion of hook batch/Job/lab-presync-008dedd-presync-1795968403
+lease holder=hub-c gen=63 renew=2026-11-29T16:07:48.656018Z
+mirror hub=hub-c gen=63 running=True phase=Running startedAt=2026-11-29T16:06:43Z | waiting for completion of hook batch/Job/lab-presync-008dedd-presync-1795968403
+hook jobs:
+lab-presync-4f6335c-presync-1795925280   2026-11-29T04:08:00Z   1
+lab-presync-008dedd-presync-1795967913   2026-11-29T15:58:33Z   1
+lab-presync-008dedd-presync-1795968064   2026-11-29T16:04:14Z   1
+lab-presync-008dedd-presync-1795968403   2026-11-29T16:06:44Z   <none>
+== hub-b takeover logs
+16:07:48 info multihub: not taking over another hub's orphaned operation | paused on this hub by the multihub.argoproj.io/pause annotation
+== hub-c takeover logs
+16:07:48 info multihub: took over the running operation from hub-a (its lease expired); resuming it from "waiting for comple | 
+16:07:48 warning multihub: took over the running operation from hub-a (its lease expired); resuming it from "waiting for comple | lease held by hub-a expired
+hub-a Succeeded startedAt=2026-11-29T16:06:43Z finishedAt=2026-11-29T16:09:00Z by=lab-manual-sync rev=008dedd info=multihub=taken over from hub-a op-pending=False | successfully synced (all tasks run)
+hub-b Error startedAt=2026-11-29T04:12:33Z finishedAt=2026-11-29T04:12:33Z by=lab rev=  op-pending=False | Operation not started: paused on every hub by the multihub.argoproj.io/pause annotation
+hub-c Succeeded startedAt=2026-11-29T16:06:43Z finishedAt=2026-11-29T16:09:00Z by=lab-manual-sync rev=008dedd info=multihub=taken over from hub-a op-pending=False | successfully synced (all tasks run)
+lease holder=- gen=63 renew=2026-11-29T16:08:59.988892Z
+mirror hub=hub-c gen=63 running=False phase=Succeeded startedAt=2026-11-29T16:06:43Z | successfully synced (all tasks run)
+hook jobs:
+lab-presync-4f6335c-presync-1795925280   2026-11-29T04:08:00Z   1
+lab-presync-008dedd-presync-1795967913   2026-11-29T15:58:33Z   1
+lab-presync-008dedd-presync-1795968064   2026-11-29T16:04:14Z   1
+lab-presync-008dedd-presync-1795968403   2026-11-29T16:06:44Z   1

@@ -113,7 +113,10 @@ repo layout, not the fork.
    through the C8 removal gate. Blocking it would leave a finalizer that
    can't be cleared from Git, because the annotation is on the app being
    removed. A pause on a removed app would need its own escape, so for
-   now pausing doesn't cover removal.
+   now pausing doesn't cover removal. *Settled in
+   [2026-11-29-c9-pause-behaviours.md](2026-11-29-c9-pause-behaviours.md):
+   to hold back a removal, pause the parent, which prunes nothing while
+   paused (verified live).*
 2. **The pause takes effect as each hub refreshes** the app's definition:
    seconds with an ApplicationSet or root app re-check, otherwise the next
    refresh. Hubs that haven't seen it yet keep their normal behavior, which

@@ -1,0 +1,5 @@
+watching lab-child from 15:58:07
+15:58:11 hub-b: lab-child gone
+15:58:12 hub-c: lab-child gone
+15:58:12 spoke: lab-child's resources gone
+15:58:13 hub-a: lab-child gone

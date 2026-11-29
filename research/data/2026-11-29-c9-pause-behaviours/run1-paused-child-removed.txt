@@ -1,0 +1,5 @@
+watching lab-child from 15:51:20
+15:51:38 hub-a: lab-child gone
+15:51:38 hub-b: lab-child gone
+15:51:38 hub-c: lab-child gone
+15:51:38 spo15:51:38 hub-a: lab-child gone

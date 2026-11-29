@@ -1,0 +1,9 @@
+hub-a: pause hub-b
+hub-b: pause hub-b
+hub-c: pause hub-b
+application.argoproj.io/lab-app patched
+manual sync requested on hub-a at 16:01:04Z
+hook running: lab-presync-008dedd-presync-1795968064 at 16:01:07Z
+hook running at 16:01:07
+hub-a controller stopped at 16:01:08Z
+hub-a stopped at 16:01:08
