@@ -277,8 +277,10 @@ is C9.
 
 ### C8. Removing an application requires every hub to agree
 
-*Status (2026-11-29): arrival and removal gates built, using the
-"Membership and voting" rules (not unanimity). See
+*Status (2026-11-29): built. Arrival and removal gates use the
+"Membership and voting" rules (not unanimity). A removed app returns only
+when a quorum sees it again. A vote change re-runs the generator on a
+Fibonacci backoff. Waiting is a `MultihubLifecycleWaiting` Event. See
 [research/2026-11-29-c8-lifecycle.md](../../research/2026-11-29-c8-lifecycle.md).*
 
 When an ApplicationSet on one hub stops generating an Application (it's gone

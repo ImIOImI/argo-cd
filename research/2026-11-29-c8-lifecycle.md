@@ -1,7 +1,7 @@
 # C8: an app's arrival and removal need a quorum of hubs
 
-**Date:** 2026-11-29 · **Fork commits:** `db59c3529` … `e2ba05ce1` (3 red → green pairs)
-· **Lab image:** `argocd-multihub:81af28bfd`
+**Date:** 2026-11-29 · **Fork commits:** `db59c3529` … `fd6dbda12` (8 red → green pairs)
+· **Lab images:** `argocd-multihub:81af28bfd` (stages 1–4), `argocd-multihub:13a262c13` (stage 5)
 
 ## Summary
 
@@ -74,23 +74,89 @@ Raw data: [data/2026-11-29-c8-lifecycle](data/2026-11-29-c8-lifecycle).
 The first `show` in `appear.txt` prints a traceback because it ran before
 `lab-new`'s Lease existed. It's cosmetic.
 
-## Gaps (stage 5 and beyond)
+## Stage 5: re-adding, no-cascade deletes, the re-check, visibility
 
-1. **The removal record is permanent.** Re-adding an app with the same name
-   later (deliberately, in Git) would never sync. Fix: clear it when a
-   quorum votes present **after** the removal.
-2. **Deleting an app without cascade** (no resources finalizer) removes the
-   Application at once, so the hub never casts an absent vote and its old
-   "present" vote stays. That blocks a unanimous removal on the other hubs.
-   Fix: cast absent on the app informer's delete event.
-3. **The vote-change re-check with Fibonacci backoff** (from the design)
-   isn't built. Hubs notice the other hubs' votes on their next periodic
-   pass, which is minutes, not seconds.
-4. **Waiting is only logged:**
-   - auto-sync logs at info, every pass;
-   - removal logs at info.
+Built test-first (5 more red → green pairs), then run live on build
+`13a262c13`:
 
-   It should be a condition or Event on the app, once per change, so the UI
-   shows why an app isn't deploying or being removed.
-5. **Definition changes** (fingerprint votes) are recorded but not yet
+| Step | Result |
+|---|---|
+| `lab-new` **re-added** on hub-a and hub-b while a removal was recorded | both votes re-dated (absent → present) after the removal, so a quorum saw it again: **record cleared**, synced |
+| **deleted without cascade** on hub-a | the Application vanished at once; hub-a's **absent vote landed 1s later** (informer delete) |
+| then deleted with cascade on hub-b | absent quorum (hub-a's no-cascade vote counted): removal recorded, resources deleted |
+| **`lab-git` added through Git** (a file in `bootstrap/`, picked up by `lab-root`) | hub-b's periodic root refresh found it first (02:07:40). hub-a, whose last periodic refresh at 02:07:25 had missed the commit, ran a force-resolve re-check at 02:07:44, about 70s before its next periodic one. **All three voted present within 3s** (02:07:43–45). |
+| `lab-git` deleted on all hubs before the roots had the removing commit | `lab-root` (self-heal) recreated it from the old revision, and that **counted as a re-add**: votes went present again, record cleared. After the roots moved to the new commit, deleting again removed it for good. |
+
+Cost of the re-check: hub-a ran 4 force-resolve refreshes of `lab-root`
+(about 0.5s each) on the 1, 1, 2s backoff while the hubs disagreed, then
+stopped once they agreed.
+
+What was added:
+
+- **Re-adding:** `PresentSince` counts active hubs whose present vote is
+  dated after the removal. At a quorum, `ClearRemoved` deletes that record,
+  never a newer one. Votes are re-dated only when they change, so presence
+  from before the removal doesn't count.
+- **No-cascade deletes:** the app informer's delete handler casts absent
+  (`multihubOnAppDeleted`, in a goroutine with a 30s timeout).
+- **Re-check:** `OnLeaseChange` hooks every Lease informer. When another
+  hub's vote disagrees with whether this hub has the app,
+  `multihubOnVotes` re-runs the app's generator after
+  `FibonacciDelay(step, refreshPeriod)`:
+  - the owning ApplicationSet (its refresh annotation);
+  - otherwise the parent app from the tracking annotation, with a force
+    resolve, plus the app itself;
+  - with no local copy, every ApplicationSet and every parent app.
+
+  It reads the votes again after each run and keeps backing off while they
+  disagree. Agreement resets the backoff. There is at most one pending
+  re-check per app.
+- **Visibility:** waiting is a Normal `MultihubLifecycleWaiting` Event on
+  the app, raised once per change of the reason (which carries the counts).
+  It's also logged at info level when the reason changes (debug for
+  repeats) and counted under path `lifecycle`.
+
+| Red | Green | What |
+|---|---|---|
+| `1d3de7666` | `ad70f30a8` | re-adding clears the removal record (`ClearRemoved`, `PresentSince`) |
+| `4a57dee21` | `f6125e455` | a no-cascade delete votes absent |
+| `e8526bdd1` | `c8b341abf` | the `MultihubLifecycleWaiting` Event, deduplicated |
+| `21815ea6a` | `10edf0633` | `OnLeaseChange`, `FibonacciDelay` |
+| `921cc8253` | `fd6dbda12` | the vote-change re-check of the generator, with backoff |
+
+`go test ./controller/...` passes at `fd6dbda12`; the multihub tests also
+pass under `-race`.
+
+Stage 5 commands (from `hack/multi-hub-lab/`, with
+[`lifecycle.sh` @ 13a262c13](https://github.com/ImIOImI/argo-cd/blob/13a262c13/hack/multi-hub-lab/lifecycle.sh)):
+
+- `HUBS="hub-a hub-b" ./lifecycle.sh create`, 120s, then `show`.
+- `HUBS=hub-a ./lifecycle.sh orphan`, 10s, then `show`.
+- `HUBS=hub-b ./lifecycle.sh delete`, 60s, then `show`.
+- Commit [`c905a24b6`](https://github.com/ImIOImI/argo-cd/blob/c905a24b6/hack/multi-hub-lab/bootstrap/lab-git.yaml)
+  added `bootstrap/lab-git.yaml`, then `APP=lab-git ./lifecycle.sh show`
+  every 5s. The `lab-root` refresh reasons are from the controller logs.
+- Clean-up: `b3bc60fdc` removed the file, the roots were hard-refreshed,
+  then `lab-git` was deleted on every hub.
+
+Raw data: `readd.txt`, `git-add.txt`, `git-add-root-refreshes.txt` in
+[data/2026-11-29-c8-lifecycle](data/2026-11-29-c8-lifecycle).
+
+## Gaps
+
+1. **Definition changes** (fingerprint votes) are recorded but not
    compared. That's C9.
+2. **Pruning through Git isn't exercised here.** The lab's root has
+   `prune: false`, so removing an app from Git never deletes it. Removal was
+   tested by deleting Applications directly. An ApplicationSet that deletes
+   its apps goes through the same deletion path, but that hasn't been run.
+3. **The re-check is per app, not per generator.** If many apps disagree at
+   once (a large ApplicationSet change seen by one hub first), each app
+   schedules its own re-check of the same generator. Refreshes of the same
+   ApplicationSet collapse into one annotation, but parent-app refreshes
+   are queued per app. They're deduplicated by the refresh queue, so this
+   is cheap, but it hasn't been measured at scale.
+4. **A hub that stays down keeps its last vote.** Votes count only for
+   active members, so a dead hub is "not agreeing" (by design: no quorum,
+   no change). Removing it from the membership or `forgetAfter` is how it
+   stops counting.

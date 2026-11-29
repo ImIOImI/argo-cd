@@ -1,0 +1,12 @@
+=== pushed c905a24b6 lab: lab-git, a C8 demo app added through the root app at 02:06:51
+02:06:52 votes: (no lease)
+02:07:48 votes: {'hub-a': 'present@02:07:45', 'hub-b': 'present@02:07:43', 'hub-c': 'present@02:07:45'} | removed: -
+=== 02:08:37 final
+hub-a: Synced op= deleting=
+hub-b: Synced op= deleting=
+hub-c: Synced op=Succeeded deleting=
+votes: {'hub-a': 'present@02:07:45', 'hub-b': 'present@02:07:43', 'hub-c': 'present@02:07:45'} | removed: -
+spoke lab-git: configmap/kube-root-ca.crt configmap/lab-config deployment.apps/lab-pause 
+hub-a root synced at: 2026-11-29T02:07:45Z
+hub-b root synced at: 2026-11-29T02:07:42Z
+hub-c root synced at: 2026-11-29T02:07:44Z
