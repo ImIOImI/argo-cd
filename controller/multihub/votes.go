@@ -28,9 +28,11 @@ const (
 
 // Vote is one hub's view of an app.
 type Vote struct {
-	Present     bool      `json:"present"`
-	Fingerprint string    `json:"fingerprint,omitempty"`
-	At          time.Time `json:"at"`
+	Present     bool   `json:"present"`
+	Fingerprint string `json:"fingerprint,omitempty"`
+	// Fields: a hash per definition field, for naming what differs (C9).
+	Fields map[string]string `json:"fields,omitempty"`
+	At     time.Time         `json:"at"`
 }
 
 // Removal records that a quorum agreed to remove the app.
