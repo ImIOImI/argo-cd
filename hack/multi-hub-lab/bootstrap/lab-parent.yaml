@@ -1,0 +1,21 @@
+# A parent app for the pause-and-removal runs (C9): it manages the
+# Applications in ../children with prune on, so removing a child's file from
+# Git deletes that child on every hub. No resources finalizer: deleting the
+# parent never cascades. Pause it with the multihub.argoproj.io/pause
+# annotation here (lab-root syncs this file).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: lab-parent
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/ImIOImI/argo-cd.git
+    targetRevision: spike/multi-hub
+    path: hack/multi-hub-lab/children
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
