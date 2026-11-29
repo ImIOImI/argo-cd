@@ -1746,7 +1746,10 @@ func (ctrl *ApplicationController) processRequestedAppOperation(app *appv1.Appli
 	// already running finishes (that is the drain).
 	if ctrl.multihub.Enabled() && !isOperationInProgress(app) {
 		ok, why := ctrl.multihubMayStart(ctx, app)
-		if ok {
+		// A dry-run changes nothing, so the pause and agreement don't stop
+		// it (C9): it previews what lifting the pause would do.
+		dryRun := app.Operation.Sync != nil && app.Operation.Sync.DryRun
+		if ok && !dryRun {
 			ok, why = ctrl.multihubLifecycleGate(ctx, app)
 		}
 		if !ok {
