@@ -185,6 +185,11 @@ type ApplicationController struct {
 	// multihubPreferred picks an app's preferred hub for a slot (C7b); nil =
 	// multihub.PreferredHub. A field so tests can choose.
 	multihubPreferred func(app string, slot int64, hubs []string) string
+	// multihubAfter runs f after d (nil = time.AfterFunc); for tests.
+	multihubAfter func(d time.Duration, f func())
+	// multihubRechecks: per app, the Fibonacci step of the vote re-check.
+	multihubRecheckMu sync.Mutex
+	multihubRechecks  map[string]*multihubRecheck
 	// multihubMembership follows the HubMembership (nil until
 	// MultihubWatchMembership).
 	multihubMembership *multihub.MembershipWatcher

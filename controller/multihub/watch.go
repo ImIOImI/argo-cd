@@ -33,6 +33,8 @@ type LeaseView struct {
 	// Pins: a multi-source app's per-source pins.
 	Pins    []Pin
 	HasPins bool
+	// Votes: each hub's lifecycle vote (C8).
+	Votes map[string]Vote
 }
 
 type leaseWatch struct {
@@ -69,6 +71,7 @@ func (c *Coordinator) Cached(server string, key Key) (LeaseView, bool) {
 	var v LeaseView
 	v.Refresh, v.HasRefresh = RefreshRecordOf(lease)
 	v.Pin, v.HasPin = pinOf(lease)
+	v.Votes, _ = VotesOf(lease)
 	if stored := decodePins(lease.Annotations[AnnotationPinnedRevisions]); len(stored) > 0 {
 		v.Pins, v.HasPins = pinsOf(stored), true
 	}

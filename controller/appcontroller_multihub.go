@@ -15,6 +15,7 @@ import (
 	"time"
 
 	log "github.com/sirupsen/logrus"
+	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -1297,4 +1298,18 @@ func (ctrl *ApplicationController) multihubReportLifecycle(ctx context.Context, 
 	if plan.Event {
 		ctrl.logAppEvent(ctx, app, argo.EventInfo{Type: corev1.EventTypeNormal, Reason: EventReasonMultihubLifecycleWaiting}, why)
 	}
+}
+
+// multihubRecheck is one app's vote re-check backoff (C8).
+type multihubRecheck struct {
+	step    int
+	pending bool
+}
+
+// multihubOnVotes reacts to a changed coordination Lease (C8): when another
+// hub's vote on an app disagrees with this hub's view (it has the app and
+// they don't, or the reverse), it re-runs what generates the app on this hub,
+// and keeps doing so on a Fibonacci backoff (capped at the refresh period)
+// until they agree, which resets the backoff.
+func (ctrl *ApplicationController) multihubOnVotes(server string, lease *coordinationv1.Lease) {
 }

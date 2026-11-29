@@ -35,6 +35,7 @@ import (
 	synccommon "github.com/argoproj/argo-cd/gitops-engine/v3/pkg/sync/common"
 	"github.com/argoproj/argo-cd/gitops-engine/v3/pkg/utils/kube"
 
+	"github.com/argoproj/argo-cd/v3/common"
 	"github.com/argoproj/argo-cd/v3/controller/multihub"
 	"github.com/argoproj/argo-cd/v3/pkg/apis/application/v1alpha1"
 	appclientset "github.com/argoproj/argo-cd/v3/pkg/client/clientset/versioned/fake"
@@ -2292,4 +2293,114 @@ func TestMultihubRemovalWaitingIsShownOnTheApp(t *testing.T) {
 	events := appEvents(f.ctrl, EventReasonMultihubLifecycleWaiting)
 	require.Len(t, events, 1)
 	assert.Contains(t, events[0].Message, "gone")
+}
+
+// recheckFixture: hub-b's controller with app (owned by ApplicationSet
+// "gen"), and a timer that records each delay and runs on demand.
+type recheckFixture struct {
+	*multihubPinFixture
+	app    *v1alpha1.Application
+	delays []time.Duration
+	fire   []func()
+}
+
+func newRecheckFixture(t *testing.T, app *v1alpha1.Application, objs ...runtime.Object) *recheckFixture {
+	t.Helper()
+	rf := &recheckFixture{app: app}
+	objs = append(objs, app, &defaultProj)
+	rf.multihubPinFixture = newMultihubPinFixture(t, &fakeData{apps: objs}, app)
+	require.NoError(t, rf.ctrl.appInformer.GetIndexer().Add(app))
+	rf.ctrl.multihubAfter = func(d time.Duration, f func()) {
+		rf.delays = append(rf.delays, d)
+		rf.fire = append(rf.fire, f)
+	}
+	return rf
+}
+
+func (rf *recheckFixture) leaseWithVotes(t *testing.T, votes map[string]bool) *coordinationv1.Lease {
+	t.Helper()
+	server, key := rf.target(t)
+	clients := func(string) (kubernetes.Interface, error) { return rf.spoke, nil }
+	for hub, present := range votes {
+		c := multihub.New(multihub.Config{HubID: hub, LeaseDuration: time.Minute, Telemetry: multihub.DefaultTelemetry()}, clients)
+		require.NoError(t, c.CastVote(t.Context(), server, key, present, "fp"))
+	}
+	lease, err := rf.spoke.CoordinationV1().Leases(multihub.DefaultNamespace).Get(t.Context(), key.LeaseName(), metav1.GetOptions{})
+	require.NoError(t, err)
+	return lease
+}
+
+func appSet(name string) *v1alpha1.ApplicationSet {
+	return &v1alpha1.ApplicationSet{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: test.FakeArgoCDNamespace}}
+}
+
+func (rf *recheckFixture) appSetRefreshRequested(t *testing.T, name string) bool {
+	t.Helper()
+	as, err := rf.ctrl.applicationClientset.ArgoprojV1alpha1().ApplicationSets(test.FakeArgoCDNamespace).Get(t.Context(), name, metav1.GetOptions{})
+	require.NoError(t, err)
+	return as.Annotations[common.AnnotationApplicationSetRefresh] == "true"
+}
+
+// hub-b has the app; hub-a votes absent (gone from Git there). hub-b
+// re-runs the app's ApplicationSet, with a Fibonacci backoff while they
+// still disagree, and starts over once they agree.
+func TestMultihubVoteChangeReChecksTheGeneratorWithBackoff(t *testing.T) {
+	app := pinTestApp()
+	app.OwnerReferences = []metav1.OwnerReference{{APIVersion: "argoproj.io/v1alpha1", Kind: "ApplicationSet", Name: "gen"}}
+	rf := newRecheckFixture(t, app, appSet("gen"))
+	server, _ := rf.target(t)
+
+	lease := rf.leaseWithVotes(t, map[string]bool{"hub-a": false, "hub-b": true})
+	rf.ctrl.multihubOnVotes(server, lease)
+	require.Equal(t, []time.Duration{time.Second}, rf.delays, "first re-check after 1s")
+	rf.fire[0]()
+	assert.True(t, rf.appSetRefreshRequested(t, "gen"), "the ApplicationSet is asked to re-run")
+
+	// Still disagreeing: 1s, then 2s, 3s ...
+	rf.ctrl.multihubOnVotes(server, lease)
+	rf.fire[1]()
+	rf.ctrl.multihubOnVotes(server, lease)
+	assert.Equal(t, []time.Duration{time.Second, time.Second, 2 * time.Second}, rf.delays)
+
+	// Agreement resets the backoff.
+	agreed := rf.leaseWithVotes(t, map[string]bool{"hub-a": true, "hub-b": true})
+	rf.fire[2]()
+	rf.ctrl.multihubOnVotes(server, agreed)
+	rf.ctrl.multihubOnVotes(server, lease)
+	assert.Equal(t, time.Second, rf.delays[len(rf.delays)-1], "after agreeing, a new disagreement starts at 1s")
+}
+
+// An app managed by a parent app (app-of-apps): the parent is refreshed.
+func TestMultihubVoteChangeReChecksTheParentApp(t *testing.T) {
+	app := pinTestApp()
+	app.Annotations = map[string]string{common.AnnotationKeyAppInstance: "root:argoproj.io/Application:" + test.FakeArgoCDNamespace + "/" + app.Name}
+	rf := newRecheckFixture(t, app)
+	server, _ := rf.target(t)
+	rf.ctrl.multihubOnVotes(server, rf.leaseWithVotes(t, map[string]bool{"hub-a": false, "hub-b": true}))
+	require.Len(t, rf.fire, 1)
+	rf.fire[0]()
+	ok, level := rf.ctrl.isRefreshRequested(test.FakeArgoCDNamespace + "/root")
+	assert.True(t, ok, "the root app re-reads Git")
+	assert.Equal(t, CompareWithLatestForceResolve, level)
+}
+
+// hub-b doesn't have the app, others see it: re-run every generator.
+func TestMultihubVoteChangeForAnAppThisHubLacks(t *testing.T) {
+	app := pinTestApp()
+	rf := newRecheckFixture(t, app, appSet("gen-1"), appSet("gen-2"))
+	require.NoError(t, rf.ctrl.appInformer.GetIndexer().Delete(app))
+	server, _ := rf.target(t)
+	rf.ctrl.multihubOnVotes(server, rf.leaseWithVotes(t, map[string]bool{"hub-a": true}))
+	require.Len(t, rf.fire, 1)
+	rf.fire[0]()
+	assert.True(t, rf.appSetRefreshRequested(t, "gen-1"))
+	assert.True(t, rf.appSetRefreshRequested(t, "gen-2"))
+}
+
+func TestMultihubAgreementSchedulesNothing(t *testing.T) {
+	app := pinTestApp()
+	rf := newRecheckFixture(t, app)
+	server, _ := rf.target(t)
+	rf.ctrl.multihubOnVotes(server, rf.leaseWithVotes(t, map[string]bool{"hub-a": true, "hub-b": true}))
+	assert.Empty(t, rf.delays)
 }
