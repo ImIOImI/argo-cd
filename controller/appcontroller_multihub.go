@@ -1247,7 +1247,11 @@ func (ctrl *ApplicationController) multihubLifecycleGate(ctx context.Context, ap
 	var others []string
 	for _, g := range d.Groups {
 		if g.Fingerprint != fp {
-			others = append(others, fmt.Sprintf("%s differ on %s", strings.Join(g.Hubs, ", "), multihubFieldList(multihub.DifferingFields(fields, g.Fields))))
+			verb := "differ"
+			if len(g.Hubs) == 1 {
+				verb = "differs"
+			}
+			others = append(others, fmt.Sprintf("%s %s on %s", strings.Join(g.Hubs, ", "), verb, multihubFieldList(multihub.DifferingFields(fields, g.Fields))))
 		}
 	}
 	if w := d.Winner(); w != nil {
