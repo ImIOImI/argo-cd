@@ -1,0 +1,22 @@
+# C8 demo app, added through Git (see research/2026-11-29-c8-lifecycle.md).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: lab-git
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  annotations:
+    argocd.argoproj.io/manifest-generate-paths: .
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/ImIOImI/argo-cd.git
+    targetRevision: spike/multi-hub
+    path: hack/multi-hub-lab/app
+  destination:
+    name: spoke
+    namespace: lab-git
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    syncOptions: [CreateNamespace=true]
