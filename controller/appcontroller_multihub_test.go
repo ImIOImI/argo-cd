@@ -2756,3 +2756,47 @@ func TestMultihubAgreeingHubTakesOver(t *testing.T) {
 	f, app := orphanWithMembership(t, sameDefinition, otherRevision)
 	assert.True(t, f.ctrl.multihubClaimOrphan(t.Context(), app), "hub-a and hub-b agree: a quorum")
 }
+
+// A dry-run changes nothing on the cluster, so it runs while paused or
+// outvoted: it previews what lifting the pause (or agreeing) would do.
+func TestMultihubDryRunRunsWhilePaused(t *testing.T) {
+	for name, setup := range map[string]func(t *testing.T) (*multihubPinFixture, *v1alpha1.Application){
+		"pause all": func(t *testing.T) (*multihubPinFixture, *v1alpha1.Application) {
+			f, app := lifecycleFixture(t)
+			f.voteAs(t, "hub-a", app)
+			app.Annotations = map[string]string{AnnotationMultihubPause: "all"}
+			return f, app
+		},
+		"outvoted": func(t *testing.T) (*multihubPinFixture, *v1alpha1.Application) {
+			f, app := lifecycleFixtureWith(t, threeActive)
+			f.voteAs(t, "hub-a", otherRevision(app))
+			f.voteAs(t, "hub-c", otherRevision(app))
+			return f, app
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, app := setup(t)
+			f.ctrl.multihubCastPresent(t.Context(), app)
+			app.Operation = &v1alpha1.Operation{Sync: &v1alpha1.SyncOperation{DryRun: true}, InitiatedBy: v1alpha1.OperationInitiator{Username: "alice"}}
+			f.ctrl.processRequestedAppOperation(app)
+			got, err := f.ctrl.applicationClientset.ArgoprojV1alpha1().Applications(app.Namespace).Get(t.Context(), app.Name, metav1.GetOptions{})
+			require.NoError(t, err)
+			require.NotNil(t, got.Status.OperationState)
+			assert.NotContains(t, got.Status.OperationState.Message, "Operation not started")
+			assert.NotNil(t, got.Status.OperationState.SyncResult, "the dry-run ran (the fake cluster can't serve discovery, so it fails there)")
+		})
+	}
+}
+
+// A watching hub still starts nothing, dry-runs included.
+func TestMultihubWatchingHubRefusesDryRuns(t *testing.T) {
+	f, app := operationFixture(t)
+	app.Operation.Sync.DryRun = true
+	app.Operation.InitiatedBy = v1alpha1.OperationInitiator{Username: "alice"}
+	withMembership(t, f, hubBWatching)
+	f.ctrl.processRequestedAppOperation(app)
+	got, err := f.ctrl.applicationClientset.ArgoprojV1alpha1().Applications(app.Namespace).Get(t.Context(), app.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.NotNil(t, got.Status.OperationState)
+	assert.Contains(t, got.Status.OperationState.Message, "watching")
+}
