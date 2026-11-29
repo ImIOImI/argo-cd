@@ -63,6 +63,8 @@ func (ctrl *ApplicationController) multihubInit(repoClientset apiclient.Clientse
 	if !ctrl.multihub.Enabled() {
 		return
 	}
+	// C8: re-check what generates an app when the hubs' votes on it disagree.
+	ctrl.multihub.OnLeaseChange(ctrl.multihubOnVotes)
 	ctrl.multihubCommitTime = ctrl.multihubRepoCommitTime(repoClientset)
 	ctrl.multihubSourceCommitTime = ctrl.multihubRepoCommitTimeFor(repoClientset)
 	t := cfg.Telemetry
@@ -1312,4 +1314,133 @@ type multihubRecheck struct {
 // and keeps doing so on a Fibonacci backoff (capped at the refresh period)
 // until they agree, which resets the backoff.
 func (ctrl *ApplicationController) multihubOnVotes(server string, lease *coordinationv1.Lease) {
+	key, ok := multihub.KeyOfLease(lease)
+	if !ok {
+		return
+	}
+	votes, _ := multihub.VotesOf(lease)
+	ctrl.multihubRecheckVotes(server, key, votes)
+}
+
+// multihubLocalApp finds this hub's copy of the app with instance name
+// instance (nil if it has none, or it's being deleted).
+func (ctrl *ApplicationController) multihubLocalApp(instance string) *appv1.Application {
+	obj, exists, err := ctrl.appInformer.GetIndexer().GetByKey(ctrl.toAppKey(instance))
+	if err != nil || !exists {
+		return nil
+	}
+	app, ok := obj.(*appv1.Application)
+	if !ok || app.DeletionTimestamp != nil {
+		return nil
+	}
+	return app
+}
+
+func (ctrl *ApplicationController) multihubRecheckVotes(server string, key multihub.Key, votes map[string]multihub.Vote) {
+	self := ctrl.multihub.HubID()
+	app := ctrl.multihubLocalApp(key.InstanceName)
+	mine := app != nil
+	disagree := false
+	for hub, v := range votes {
+		if hub != self && v.Present != mine {
+			disagree = true
+			break
+		}
+	}
+	id := server + "|" + key.String()
+	ctrl.multihubRecheckMu.Lock()
+	defer ctrl.multihubRecheckMu.Unlock()
+	if !disagree {
+		delete(ctrl.multihubRechecks, id) // agreement resets the backoff
+		return
+	}
+	if ctrl.multihubRechecks == nil {
+		ctrl.multihubRechecks = map[string]*multihubRecheck{}
+	}
+	rc := ctrl.multihubRechecks[id]
+	if rc == nil {
+		rc = &multihubRecheck{}
+		ctrl.multihubRechecks[id] = rc
+	}
+	if rc.pending {
+		return
+	}
+	rc.pending = true
+	delay := multihub.FibonacciDelay(rc.step, ctrl.refreshPeriod())
+	rc.step++
+	after := ctrl.multihubAfter
+	if after == nil {
+		after = func(d time.Duration, f func()) { time.AfterFunc(d, f) }
+	}
+	after(delay, func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		ctrl.multihubRerunGenerators(ctx, ctrl.multihubLocalApp(key.InstanceName))
+		ctrl.multihubRecheckMu.Lock()
+		if cur := ctrl.multihubRechecks[id]; cur == rc {
+			rc.pending = false
+		}
+		ctrl.multihubRecheckMu.Unlock()
+		// Keep backing off until they agree, even with no new vote.
+		if now, _, err := ctrl.multihub.CurrentVotes(ctx, server, key); err == nil {
+			ctrl.multihubRecheckVotes(server, key, now)
+		}
+	})
+}
+
+// multihubRerunGenerators makes this hub re-read what generates app: its
+// ApplicationSet, or its parent app (app-of-apps), and the app itself. With
+// app nil (this hub lacks it), every ApplicationSet and every parent app.
+func (ctrl *ApplicationController) multihubRerunGenerators(ctx context.Context, app *appv1.Application) {
+	level := CompareWithLatestForceResolve
+	if app != nil {
+		ctrl.requestAppRefresh(app.QualifiedName(), &level, nil)
+		for _, ref := range app.OwnerReferences {
+			if ref.Kind == "ApplicationSet" {
+				ctrl.multihubRefreshAppSet(ctx, app.Namespace, ref.Name)
+				return
+			}
+		}
+		if parent := multihubParentApp(app); parent != "" {
+			ctrl.requestAppRefresh(parent, &level, nil)
+		}
+		return
+	}
+	sets, err := ctrl.applicationClientset.ArgoprojV1alpha1().ApplicationSets(ctrl.namespace).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		log.WithError(err).Warn("multihub: failed to list ApplicationSets for a vote re-check")
+	} else {
+		for i := range sets.Items {
+			ctrl.multihubRefreshAppSet(ctx, sets.Items[i].Namespace, sets.Items[i].Name)
+		}
+	}
+	parents := map[string]bool{}
+	for _, obj := range ctrl.appInformer.GetIndexer().List() {
+		if a, ok := obj.(*appv1.Application); ok {
+			if p := multihubParentApp(a); p != "" {
+				parents[p] = true
+			}
+		}
+	}
+	for p := range parents {
+		ctrl.requestAppRefresh(p, &level, nil)
+	}
+}
+
+// multihubParentApp names the Application that manages app (app-of-apps),
+// from its tracking annotation, or "".
+func multihubParentApp(app *appv1.Application) string {
+	id := app.Annotations[common.AnnotationKeyAppInstance]
+	name, rest, ok := strings.Cut(id, ":")
+	if !ok || name == "" || !strings.HasPrefix(rest, "argoproj.io/Application:") {
+		return ""
+	}
+	return name
+}
+
+func (ctrl *ApplicationController) multihubRefreshAppSet(ctx context.Context, namespace, name string) {
+	patch := []byte(`{"metadata":{"annotations":{"` + common.AnnotationApplicationSetRefresh + `":"true"}}}`)
+	if _, err := ctrl.applicationClientset.ArgoprojV1alpha1().ApplicationSets(namespace).Patch(ctx, name, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
+		log.WithError(err).WithField("applicationset", namespace+"/"+name).Warn("multihub: failed to request an ApplicationSet refresh")
+	}
 }

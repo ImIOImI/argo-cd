@@ -175,3 +175,16 @@ func PresentSince(votes map[string]Vote, r Resolved, t time.Time) []string {
 	sort.Strings(out)
 	return out
 }
+
+// KeyOfLease reads the app key a coordination Lease is for (from its
+// application annotation); ok is false for Leases that aren't per-app.
+func KeyOfLease(lease *coordinationv1.Lease) (Key, bool) {
+	full := lease.Annotations[AnnotationApplication]
+	if full == "" {
+		return Key{}, false
+	}
+	if i := strings.LastIndex(full, "/"); i >= 0 {
+		return Key{InstallationID: full[:i], InstanceName: full[i+1:]}, true
+	}
+	return Key{InstanceName: full}, true
+}
