@@ -2063,9 +2063,12 @@ func lifecycleFixture(t *testing.T) (*multihubPinFixture, *v1alpha1.Application)
 	return lifecycleFixtureWith(t, bothActive)
 }
 
-func lifecycleFixtureWith(t *testing.T, members string) (*multihubPinFixture, *v1alpha1.Application) {
+func lifecycleFixtureWith(t *testing.T, members string, mutate ...func(*v1alpha1.Application)) (*multihubPinFixture, *v1alpha1.Application) {
 	t.Helper()
 	app := newFakeApp() // automated sync policy
+	for _, m := range mutate {
+		m(app)
+	}
 	f := newMultihubPinFixture(t, &fakeData{
 		apps: []runtime.Object{app, &defaultProj},
 		manifestResponses: []*apiclient.ManifestResponse{{
@@ -2578,4 +2581,139 @@ func TestMultihubDivergenceMessageReads(t *testing.T) {
 	_, why := f.ctrl.multihubLifecycleGate(t.Context(), app)
 	assert.Contains(t, why, "hub-a differs on source.targetRevision")
 	assert.Contains(t, why, "hub-c differs on source.path")
+}
+
+// pausedOn sets the pause annotation (on the stored app, so refreshes see it).
+func pausedOn(value string) func(*v1alpha1.Application) {
+	return func(a *v1alpha1.Application) {
+		a.Annotations = map[string]string{AnnotationMultihubPause: value}
+	}
+}
+
+// A pause blocks operations, not removal: a paused app removed from Git is
+// still removed once a quorum agrees it's gone, and a hub named in the pause
+// still counts toward that quorum (its absent vote, and its present one).
+func TestMultihubPausedAppIsStillRemoved(t *testing.T) {
+	for _, pause := range []string{"all", "hub-b", "hub-a"} {
+		t.Run(pause, func(t *testing.T) {
+			f, app, patched := deletingFixture(t)
+			app.Annotations = map[string]string{AnnotationMultihubPause: pause}
+			server, key := f.target(t)
+			require.NoError(t, f.hubA.CastVote(t.Context(), server, key, false, ""))
+
+			f.finalize(t, app)
+
+			assert.True(t, *patched, "both hubs agree it's gone: deletion proceeds")
+			_, removed := f.votes(t)
+			assert.NotNil(t, removed)
+		})
+	}
+}
+
+func TestMultihubPausedHubStillCountsTowardRemoval(t *testing.T) {
+	f, app, patched := deletingFixture(t)
+	app.Annotations = map[string]string{AnnotationMultihubPause: "hub-a"}
+	server, key := f.target(t)
+	require.NoError(t, f.hubA.CastVote(t.Context(), server, key, true, "fp"))
+
+	f.finalize(t, app)
+
+	assert.False(t, *patched, "hub-a is paused but still sees the app: no quorum to remove it")
+}
+
+// Pausing a parent app (here deploying to the hub's own cluster, like a root
+// app) blocks its syncs, so it prunes no child removed from Git.
+func TestMultihubPauseBlocksAHubLocalParent(t *testing.T) {
+	f, _ := lifecycleFixture(t)
+	root := pinTestApp()
+	root.Spec.Destination = v1alpha1.ApplicationDestination{Server: "https://kubernetes.default.svc", Namespace: "argocd"}
+	root.Annotations = map[string]string{AnnotationMultihubPause: "all"}
+	ok, why := f.ctrl.multihubLifecycleGate(t.Context(), root)
+	assert.False(t, ok)
+	assert.Contains(t, why, "paused")
+}
+
+// A paused hub keeps refreshing and voting (so removal and agreement still
+// see it); it just starts nothing.
+func TestMultihubPausedHubStillRefreshesAndVotes(t *testing.T) {
+	f, app := lifecycleFixtureWith(t, bothActive, pausedOn("all"))
+	f.voteAs(t, "hub-a", app)
+	f.refresh(t, app, CompareWithLatest)
+
+	got, err := f.ctrl.applicationClientset.ArgoprojV1alpha1().Applications(app.Namespace).Get(t.Context(), app.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, v1alpha1.SyncStatusCodeOutOfSync, got.Status.Sync.Status, "status still shown")
+	assert.Nil(t, got.Operation, "no auto-sync")
+	votes, _ := f.votes(t)
+	assert.True(t, votes["hub-b"].Present, "still votes")
+}
+
+func TestMultihubPauseIsNotPartOfTheDefinition(t *testing.T) {
+	app := newFakeApp()
+	paused := app.DeepCopy()
+	paused.Annotations = map[string]string{AnnotationMultihubPause: "hub-a"}
+	fp, fields := multihubDefinition(app, test.FakeClusterURL)
+	pfp, pfields := multihubDefinition(paused, test.FakeClusterURL)
+	assert.Equal(t, fp, pfp)
+	assert.Equal(t, fields, pfields)
+}
+
+func TestMultihubPauseIsIgnoredWithMultihubOff(t *testing.T) {
+	app := newFakeApp()
+	app.Annotations = map[string]string{AnnotationMultihubPause: "all"}
+	ctrl := newFakeController(t.Context(), &fakeData{apps: []runtime.Object{app, &defaultProj}}, nil)
+	ok, why := ctrl.multihubLifecycleGate(t.Context(), app)
+	assert.True(t, ok, why)
+}
+
+// Paused mid-sync: the running operation finishes.
+func TestMultihubPausedAppFinishesARunningOperation(t *testing.T) {
+	f, app := operationFixture(t)
+	app.Annotations = map[string]string{AnnotationMultihubPause: "all"}
+	app.Status.OperationState = &v1alpha1.OperationState{Operation: *app.Operation, Phase: synccommon.OperationRunning, StartedAt: metav1.Now()}
+
+	f.ctrl.processRequestedAppOperation(app)
+
+	got, err := f.ctrl.applicationClientset.ArgoprojV1alpha1().Applications(app.Namespace).Get(t.Context(), app.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, synccommon.OperationSucceeded, got.Status.OperationState.Phase)
+}
+
+// pause: all keeps "a running operation finishes" across a hub's death:
+// another hub takes the orphaned operation over and finishes it.
+func TestMultihubPauseAllStillLetsAnOrphanBeTakenOver(t *testing.T) {
+	app := pinTestApp()
+	app.Annotations = map[string]string{AnnotationMultihubPause: "all"}
+	f, _ := orphanFixture(t, app, &fakeData{apps: []runtime.Object{app, &defaultProj}})
+	assert.True(t, f.ctrl.multihubClaimOrphan(t.Context(), app))
+}
+
+// Re-added in Git while paused on every hub: the removal record stays until
+// the pause is lifted, then the next gate clears it and the app syncs.
+func TestMultihubPausedReAddKeepsTheRemovalRecordUntilUnpaused(t *testing.T) {
+	f, app := lifecycleFixture(t)
+	server, key := f.target(t)
+	fp := multihubFingerprint(app, server)
+	require.NoError(t, f.hubA.CastVote(t.Context(), server, key, true, fp))
+	f.ctrl.multihubCastPresent(t.Context(), app)
+	time.Sleep(10 * time.Millisecond)
+	require.NoError(t, f.hubA.MarkRemoved(t.Context(), server, key))
+	time.Sleep(10 * time.Millisecond)
+	require.NoError(t, f.hubA.CastVote(t.Context(), server, key, false, ""))
+	require.NoError(t, f.hubA.CastVote(t.Context(), server, key, true, fp))
+	require.NoError(t, f.ctrl.multihub.CastVote(t.Context(), server, key, false, ""))
+	f.ctrl.multihubCastPresent(t.Context(), app)
+
+	app.Annotations = map[string]string{AnnotationMultihubPause: "all"}
+	ok, why := f.ctrl.multihubLifecycleGate(t.Context(), app)
+	assert.False(t, ok)
+	assert.Contains(t, why, "paused")
+	_, removed := f.votes(t)
+	assert.NotNil(t, removed, "kept while paused")
+
+	app.Annotations = nil
+	ok, why = f.ctrl.multihubLifecycleGate(t.Context(), app)
+	assert.True(t, ok, why)
+	_, removed = f.votes(t)
+	assert.Nil(t, removed)
 }
