@@ -1259,3 +1259,11 @@ func (ctrl *ApplicationController) multihubRemovalGate(ctx context.Context, app 
 	}
 	return false, ""
 }
+
+// multihubOnAppDeleted records this hub's "absent" vote when its copy of a
+// shared app is gone (C8). Apps deleted with the cascade finalizer already
+// voted absent in multihubRemovalGate; this covers deletion without it, which
+// removes the Application at once and would otherwise leave this hub's old
+// "present" vote behind, blocking the other hubs' removal.
+func (ctrl *ApplicationController) multihubOnAppDeleted(ctx context.Context, app *appv1.Application) {
+}

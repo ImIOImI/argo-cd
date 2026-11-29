@@ -2260,3 +2260,15 @@ func TestMultihubReAddedAppSyncsOnceAQuorumSeesItAgain(t *testing.T) {
 	_, removed := f.votes(t)
 	assert.Nil(t, removed, "the removal record is cleared")
 }
+
+func TestMultihubAppDeletedWithoutCascadeVotesAbsent(t *testing.T) {
+	f, app := lifecycleFixture(t)
+	f.ctrl.multihubCastPresent(t.Context(), app)
+	votes, _ := f.votes(t)
+	require.True(t, votes["hub-b"].Present)
+
+	f.ctrl.multihubOnAppDeleted(t.Context(), app)
+
+	votes, _ = f.votes(t)
+	assert.False(t, votes["hub-b"].Present, "its copy is gone: absent, so the other hubs' removal isn't blocked")
+}
