@@ -1,0 +1,41 @@
+=== 00:09:46 delete lab-new on hub-a only
+application.argoproj.io "lab-new" deleted from argocd namespace
+hub-a: Synced op= deleting=2026-11-29T00:09:46Z
+hub-b: Synced op=Succeeded deleting=
+hub-c: (no lab-new)
+votes: {'hub-a': 'absent', 'hub-b': 'present'} | removed: -
+spoke lab-new: configmap/kube-root-ca.crt configmap/lab-config deployment.apps/lab-pause 
+=== 00:11:22 90s later
+hub-a: Synced op= deleting=2026-11-29T00:09:46Z
+hub-b: Synced op=Succeeded deleting=
+hub-c: (no lab-new)
+votes: {'hub-a': 'absent', 'hub-b': 'present'} | removed: -
+spoke lab-new: configmap/kube-root-ca.crt configmap/lab-config deployment.apps/lab-pause 
+Not deleting application resources yet: waiting for a quorum of hubs to agree this app is gone: 1 of 3 active hubs (quorum 2) see it removed
+=== 00:11:23 delete on hub-b too
+application.argoproj.io "lab-new" deleted from argocd namespace
+hub-a: (no lab-new)
+hub-b: (no lab-new)
+hub-c: (no lab-new)
+votes: {'hub-a': 'absent', 'hub-b': 'absent'} | removed: {"by":"hub-b","at":"2026-11-29T00:11:23.486725978Z"}
+spoke lab-new: configmap/kube-root-ca.crt 
+=== 00:13:31 120s later
+hub-a: (no lab-new)
+hub-b: (no lab-new)
+hub-c: (no lab-new)
+votes: {'hub-a': 'absent', 'hub-b': 'absent'} | removed: {"by":"hub-b","at":"2026-11-29T00:11:23.486725978Z"}
+spoke lab-new: configmap/kube-root-ca.crt 
+=== 00:13:32 create lab-new on hub-c (after the removal)
+application.argoproj.io/lab-new created
+hub-a: (no lab-new)
+hub-b: (no lab-new)
+hub-c: OutOfSync op= deleting=
+votes: {'hub-a': 'absent', 'hub-b': 'absent', 'hub-c': 'present'} | removed: {"by":"hub-b","at":"2026-11-29T00:11:23.486725978Z"}
+spoke lab-new: configmap/kube-root-ca.crt 
+=== 00:15:46 120s later
+hub-a: (no lab-new)
+hub-b: (no lab-new)
+hub-c: OutOfSync op= deleting=
+votes: {'hub-a': 'absent', 'hub-b': 'absent', 'hub-c': 'present'} | removed: {"by":"hub-b","at":"2026-11-29T00:11:23.486725978Z"}
+spoke lab-new: configmap/kube-root-ca.crt 
+Skipping auto-sync: a quorum of hubs removed this app (recorded by hub-b at 2026-11-29T00:11:23Z)

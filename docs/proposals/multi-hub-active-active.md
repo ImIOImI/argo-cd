@@ -277,6 +277,10 @@ is C9.
 
 ### C8. Removing an application requires every hub to agree
 
+*Status (2026-11-29): arrival and removal gates built, using the
+"Membership and voting" rules (not unanimity). See
+[research/2026-11-29-c8-lifecycle.md](../../research/2026-11-29-c8-lifecycle.md).*
+
 When an ApplicationSet on one hub stops generating an Application (it's gone
 from Git), that hub doesn't delete it. Instead:
 

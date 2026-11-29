@@ -1,0 +1,45 @@
+=== 00:05:42 create lab-new on hub-a only
+application.argoproj.io/lab-new created
+hub-a:  op= deleting=
+hub-b: (no lab-new)
+hub-c: (no lab-new)
+Traceback (most recent call last):
+  File "<string>", line 3, in <module>
+    a = json.load(sys.stdin)["metadata"].get("annotations", {})
+        ~~~~~~~~~^^^^^^^^^^^
+  File "/home/troy/anaconda3/lib/python3.13/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+        cls=cls, object_hook=object_hook,
+        parse_float=parse_float, parse_int=parse_int,
+        parse_constant=parse_constant, object_pairs_hook=object_pairs_hook, **kw)
+  File "/home/troy/anaconda3/lib/python3.13/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^
+  File "/home/troy/anaconda3/lib/python3.13/json/decoder.py", line 345, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/troy/anaconda3/lib/python3.13/json/decoder.py", line 363, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+votes: (no lease)
+spoke lab-new: 
+=== 00:07:21 90s later
+hub-a: OutOfSync op= deleting=
+hub-b: (no lab-new)
+hub-c: (no lab-new)
+votes: {'hub-a': 'present'} | removed: -
+spoke lab-new: 
+Skipping auto-sync: waiting for a quorum of hubs to see this app: 1 of 3 active hubs (quorum 2) see it
+=== 00:07:22 create lab-new on hub-b too
+application.argoproj.io/lab-new created
+hub-a: OutOfSync op= deleting=
+hub-b: OutOfSync op=Running deleting=
+hub-c: (no lab-new)
+votes: {'hub-a': 'present', 'hub-b': 'present'} | removed: -
+spoke lab-new: configmap/kube-root-ca.crt 
+=== 00:09:32 120s later
+hub-a: Synced op= deleting=
+hub-b: Synced op=Succeeded deleting=
+hub-c: (no lab-new)
+votes: {'hub-a': 'present', 'hub-b': 'present'} | removed: -
+spoke lab-new: configmap/kube-root-ca.crt configmap/lab-config deployment.apps/lab-pause 
