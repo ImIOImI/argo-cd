@@ -2945,3 +2945,42 @@ func TestMultihubMembershipStatusWaitsForTheLeaseCache(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, 3, st.ActiveMembers)
 }
+
+// asAPIServerReturnsIt rewrites a JSON-decoded value the way a real API
+// server's object comes back: whole numbers as int64, not float64.
+func asAPIServerReturnsIt(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		for k, e := range x {
+			x[k] = asAPIServerReturnsIt(e)
+		}
+	case []any:
+		for i, e := range x {
+			x[i] = asAPIServerReturnsIt(e)
+		}
+	case float64:
+		if x == float64(int64(x)) {
+			return int64(x)
+		}
+	}
+	return v
+}
+
+// Found live (dea81dc79): every hub rewrote its status on every heartbeat.
+// The API server returns the stored numbers as int64; the new status,
+// decoded from JSON, has float64, so they never compared equal.
+func TestMultihubMembershipStatusUnchangedAsStoredIsNotRewritten(t *testing.T) {
+	f, dyn := statusFixture(t, threeActive)
+	f.ctrl.multihubHeartbeat(t.Context())
+	res := dyn.Resource(multihub.HubMembershipGVR).Namespace(test.FakeArgoCDNamespace)
+	obj, err := res.Get(t.Context(), multihub.HubMembershipName, metav1.GetOptions{})
+	require.NoError(t, err)
+	obj.Object["status"] = asAPIServerReturnsIt(obj.Object["status"])
+	_, err = res.UpdateStatus(t.Context(), obj, metav1.UpdateOptions{})
+	require.NoError(t, err)
+	dyn.ClearActions()
+
+	f.ctrl.multihubHeartbeat(t.Context())
+
+	assert.Zero(t, statusUpdates(dyn), "same status, numbers stored as int64: not rewritten")
+}
