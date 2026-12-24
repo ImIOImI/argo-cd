@@ -976,10 +976,12 @@ func (ctrl *ApplicationController) multihubWriteMembershipStatus(ctx context.Con
 	self := ctrl.multihub.HubID()
 	lbls := ctrl.multihubSelfLabels(ctx)
 	spokes := map[string][]multihub.HubRecord{}
+	shared := 0
 	for _, server := range published {
 		if server == multihubSelfServer {
 			continue // this hub's own cluster: membership governs shared work
 		}
+		shared++
 		records, ok := ctrl.multihub.HubRecords(server)
 		if !ok {
 			continue
@@ -995,6 +997,9 @@ func (ctrl *ApplicationController) multihubWriteMembershipStatus(ctx context.Con
 			records = append(records, multihub.HubRecord{ID: self, Labels: lbls, LastSeen: now})
 		}
 		spokes[server] = records
+	}
+	if shared > 0 && len(spokes) == 0 {
+		return // no Lease cache ready yet (e.g. just started): no view to report
 	}
 	state, member, _ := ctrl.multihubOwnState(ctx)
 	status := multihub.BuildMembershipStatus(multihub.StatusInput{
