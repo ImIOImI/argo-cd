@@ -11,17 +11,18 @@
 set -uo pipefail
 cd "$(dirname "$0")"
 hub="${1:?hub}"; secs="${SECS:-15}"
+before=$(kubectl --context kind-spoke -n lab get jobs -o name | tr '\n' ' ')
 ./manual-sync.sh "$hub" >/dev/null
 echo "$(date -u +%T.%3N) sync requested on $hub"
 end=$(( $(date +%s) + secs ))
-python3 - "$end" <<'PY'
+python3 - "$end" "$before" <<'PY'
 import base64, gzip, json, subprocess, sys, time, datetime
 end = int(sys.argv[1])
 def now(): return datetime.datetime.now(datetime.timezone.utc).strftime("%H:%M:%S.%f")[:-3]
 def sh(*a):
     return subprocess.run(a, capture_output=True, text=True).stdout
 seen_mirror = seen_job = seen_rec = None
-before = set(sh("kubectl", "--context", "kind-spoke", "-n", "lab", "get", "jobs", "-o", "name").split())
+before = set(sys.argv[2].split())
 while time.time() < end and not (seen_mirror and seen_job and seen_rec):
     out = sh("kubectl", "--context", "kind-spoke", "-n", "argocd-coordination", "get", "lease", "multi-hub-lab.lab-app", "-o", "json")
     try:
