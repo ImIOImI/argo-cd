@@ -2984,3 +2984,49 @@ func TestMultihubMembershipStatusUnchangedAsStoredIsNotRewritten(t *testing.T) {
 
 	assert.Zero(t, statusUpdates(dyn), "same status, numbers stored as int64: not rewritten")
 }
+
+// syncSpy runs during() at the start of each sync pass, then the real pass.
+type syncSpy struct {
+	AppStateManager
+	during func()
+}
+
+func (s *syncSpy) SyncAppState(ctx context.Context, app *v1alpha1.Application, project *v1alpha1.AppProject, state *v1alpha1.OperationState) {
+	s.during()
+	s.AppStateManager.SyncAppState(ctx, app, project, state)
+}
+
+// Found live (C9 follow-up, run 3a): a hub that died inside an operation's
+// first pass (after creating its hook, before the end-of-pass mirror) left
+// the Lease mirroring its previous, finished operation, so no hub could take
+// the new one over. A new operation is mirrored before its first pass runs.
+func TestMultihubNewOperationIsMirroredBeforeItsFirstPass(t *testing.T) {
+	f, app := operationFixture(t)
+	server, key := f.target(t)
+	var (
+		seen  multihub.OperationMirror
+		found bool
+		calls int
+	)
+	f.ctrl.appStateManager = &syncSpy{AppStateManager: f.ctrl.appStateManager, during: func() {
+		calls++
+		if calls == 1 {
+			var err error
+			seen, found, err = f.hubA.CurrentOperation(t.Context(), server, key)
+			require.NoError(t, err)
+		}
+	}}
+
+	f.ctrl.processRequestedAppOperation(app)
+
+	require.Equal(t, 1, calls, "one pass")
+	require.True(t, found, "mirrored when the first pass starts")
+	assert.Equal(t, "hub-b", seen.Hub)
+	assert.True(t, seen.Running)
+	var state v1alpha1.OperationState
+	require.NoError(t, json.Unmarshal(seen.State, &state))
+	assert.Equal(t, synccommon.OperationRunning, state.Phase)
+	patched, err := f.ctrl.applicationClientset.ArgoprojV1alpha1().Applications(app.Namespace).Get(t.Context(), app.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	assert.True(t, patched.Status.OperationState.StartedAt.Equal(&state.StartedAt), "same startedAt: a taker computes the same hook names")
+}
