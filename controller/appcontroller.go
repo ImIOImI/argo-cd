@@ -39,6 +39,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/runtime"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/apimachinery/pkg/watch"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/informers"
 	informerv1 "k8s.io/client-go/informers/apps/v1"
 	"k8s.io/client-go/kubernetes"
@@ -195,6 +196,8 @@ type ApplicationController struct {
 	// multihubMembership follows the HubMembership (nil until
 	// MultihubWatchMembership).
 	multihubMembership *multihub.MembershipWatcher
+	// multihubDynamic reads and writes the HubMembership (its status).
+	multihubDynamic dynamic.Interface
 	// multihubLastOwn is the last own state resolved without conflict.
 	multihubOwnMu   sync.Mutex
 	multihubLastOwn *multihubOwn

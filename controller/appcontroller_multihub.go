@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"maps"
 	"math/rand"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -885,6 +886,7 @@ func (ctrl *ApplicationController) MultihubWatchMembership(client dynamic.Interf
 		return
 	}
 	ctrl.multihubMembership = multihub.NewMembershipWatcher(client, ctrl.namespace)
+	ctrl.multihubDynamic = client
 }
 
 type multihubOwn struct {
@@ -950,6 +952,82 @@ func (ctrl *ApplicationController) multihubHeartbeat(ctx context.Context) {
 // the status of its own copy of the HubMembership, when it changed.
 // published: the destinations this heartbeat just published on.
 func (ctrl *ApplicationController) multihubWriteMembershipStatus(ctx context.Context, published []string) {
+	m, declared := ctrl.multihubMembership.Current()
+	if ctrl.multihubDynamic == nil || !declared {
+		return
+	}
+	res := ctrl.multihubDynamic.Resource(multihub.HubMembershipGVR).Namespace(ctrl.namespace)
+	obj, err := res.Get(ctx, multihub.HubMembershipName, metav1.GetOptions{})
+	if err != nil {
+		log.WithError(err).Debug("multihub: can't read the HubMembership to write its status")
+		return
+	}
+	var prev *multihub.MembershipStatus
+	if raw, ok := obj.Object["status"]; ok {
+		if b, err := json.Marshal(raw); err == nil {
+			var p multihub.MembershipStatus
+			if json.Unmarshal(b, &p) == nil {
+				prev = &p
+			}
+		}
+	}
+
+	now := time.Now()
+	self := ctrl.multihub.HubID()
+	lbls := ctrl.multihubSelfLabels(ctx)
+	spokes := map[string][]multihub.HubRecord{}
+	for _, server := range published {
+		if server == multihubSelfServer {
+			continue // this hub's own cluster: membership governs shared work
+		}
+		records, ok := ctrl.multihub.HubRecords(server)
+		if !ok {
+			continue
+		}
+		// This hub just published here: live, even if the cache lags.
+		found := false
+		for i := range records {
+			if records[i].ID == self {
+				records[i].LastSeen, found = now, true
+			}
+		}
+		if !found {
+			records = append(records, multihub.HubRecord{ID: self, Labels: lbls, LastSeen: now})
+		}
+		spokes[server] = records
+	}
+	state, member, _ := ctrl.multihubOwnState(ctx)
+	status := multihub.BuildMembershipStatus(multihub.StatusInput{
+		HubID: self, State: state, Member: member,
+		Membership: m, Rejected: ctrl.multihubMembership.LastError(),
+		Generation: obj.GetGeneration(),
+		Spokes:     spokes, Now: now, LiveWindow: multihubLiveWindow,
+	}, prev)
+
+	// Compare as stored (JSON), so empty and absent lists are the same.
+	b, err := json.Marshal(status)
+	if err != nil {
+		return
+	}
+	var next map[string]any
+	if err := json.Unmarshal(b, &next); err != nil {
+		return
+	}
+	if old, ok := obj.Object["status"]; ok && reflect.DeepEqual(old, next) {
+		return
+	}
+	obj.Object["status"] = next
+	if _, err := res.UpdateStatus(ctx, obj, metav1.UpdateOptions{}); err != nil {
+		log.WithError(err).Debug("multihub: can't write the HubMembership status")
+		return
+	}
+	log.WithFields(log.Fields{
+		"multihub.hub":    self,
+		"multihub.state":  status.Hub.State,
+		"multihub.active": status.ActiveMembers,
+		"multihub.quorum": status.Quorum,
+		"multihub.views":  len(status.Views),
+	}).Info("multihub: HubMembership status updated")
 }
 
 // multihubSelfLabels are the labels on this hub's own cluster
