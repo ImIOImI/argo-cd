@@ -8,9 +8,11 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
-  refreshPeriod: 0s
+  refreshPeriod: 90s
   forgetAfter: 0
   members:
+    - id: hub-c
+      state: watching
     - selector:
         matchLabels:
           multihub.argoproj.io/role: hub
