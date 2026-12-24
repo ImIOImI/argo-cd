@@ -935,11 +935,21 @@ func (ctrl *ApplicationController) multihubHeartbeat(ctx context.Context) {
 		log.WithError(err).Debug("multihub: heartbeat: can't list clusters")
 		return
 	}
+	var published []string
 	for _, c := range clusters.Items {
 		if err := ctrl.multihub.PublishHubRecord(ctx, c.Server, lbls); err != nil {
 			log.WithError(err).WithField("server", c.Server).Debug("multihub: heartbeat: can't publish hub record")
+			continue
 		}
+		published = append(published, c.Server)
 	}
+	ctrl.multihubWriteMembershipStatus(ctx, published)
+}
+
+// multihubWriteMembershipStatus writes this hub's view of the hub group to
+// the status of its own copy of the HubMembership, when it changed.
+// published: the destinations this heartbeat just published on.
+func (ctrl *ApplicationController) multihubWriteMembershipStatus(ctx context.Context, published []string) {
 }
 
 // multihubSelfLabels are the labels on this hub's own cluster

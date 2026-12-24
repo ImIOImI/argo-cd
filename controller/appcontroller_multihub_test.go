@@ -1590,13 +1590,14 @@ func TestMultihubHeartbeatLoopRepeats(t *testing.T) {
 
 // withMembership makes hub-b's controller follow a HubMembership with the
 // given members and waits until it's in force.
-func withMembership(t *testing.T, f *multihubPinFixture, members string) {
+func withMembership(t *testing.T, f *multihubPinFixture, members string) *dynamicfake.FakeDynamicClient {
 	t.Helper()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(apiruntime.NewScheme(),
 		map[schema.GroupVersionResource]string{multihub.HubMembershipGVR: "HubMembershipList"}, hubMembership(t, members))
 	f.ctrl.MultihubWatchMembership(dyn)
 	t.Cleanup(func() { f.ctrl.multihubMembership.Stop() })
 	require.Eventually(t, func() bool { _, ok := f.ctrl.multihubMembership.Current(); return ok }, 10*time.Second, 20*time.Millisecond)
+	return dyn
 }
 
 const (
@@ -2827,4 +2828,100 @@ func TestMultihubPauseNamingKnownHubsDoesNotWarn(t *testing.T) {
 	f, app := lifecycleFixtureWith(t, bothActive, pausedOn("hub-a"))
 	f.refresh(t, app, CompareWithLatest)
 	assert.Empty(t, appEvents(f.ctrl, EventReasonMultihubPauseUnknownHub))
+}
+
+// statusFixture: hub-b's controller following a HubMembership (members),
+// with the spoke's Lease watch running. dyn holds the HubMembership.
+func statusFixture(t *testing.T, members string) (*multihubPinFixture, *dynamicfake.FakeDynamicClient) {
+	t.Helper()
+	app := pinTestApp()
+	f := newMultihubPinFixture(t, &fakeData{apps: []runtime.Object{app, &defaultProj}}, app)
+	dyn := withMembership(t, f, members)
+	server, _ := f.target(t)
+	require.Eventually(t, func() bool { _, ok := f.ctrl.multihub.HubRecords(server); return ok }, 10*time.Second, 20*time.Millisecond)
+	t.Cleanup(f.ctrl.multihub.StopWatches)
+	return f, dyn
+}
+
+func membershipStatus(t *testing.T, dyn *dynamicfake.FakeDynamicClient) (multihub.MembershipStatus, bool) {
+	t.Helper()
+	obj, err := dyn.Resource(multihub.HubMembershipGVR).Namespace(test.FakeArgoCDNamespace).Get(t.Context(), multihub.HubMembershipName, metav1.GetOptions{})
+	require.NoError(t, err)
+	raw, ok := obj.Object["status"]
+	if !ok {
+		return multihub.MembershipStatus{}, false
+	}
+	b, err := json.Marshal(raw)
+	require.NoError(t, err)
+	var st multihub.MembershipStatus
+	require.NoError(t, json.Unmarshal(b, &st))
+	return st, true
+}
+
+func statusUpdates(dyn *dynamicfake.FakeDynamicClient) int {
+	n := 0
+	for _, a := range dyn.Actions() {
+		if a.GetVerb() == "update" && a.GetSubresource() == "status" {
+			n++
+		}
+	}
+	return n
+}
+
+// Each hub writes its own view onto its own copy of the HubMembership:
+// this hub's state, the counts, and the spokes grouped
+// by what they see. This hub, having just published, is never silent.
+func TestMultihubHeartbeatWritesMembershipStatus(t *testing.T) {
+	f, dyn := statusFixture(t, threeActive)
+	f.ctrl.multihubHeartbeat(t.Context())
+
+	st, ok := membershipStatus(t, dyn)
+	require.True(t, ok, "status written")
+	assert.Equal(t, multihub.HubStatus{ID: "hub-b", State: "active"}, st.Hub)
+	assert.Equal(t, 3, st.ActiveMembers)
+	assert.Equal(t, 2, st.Quorum)
+	require.Len(t, st.Views, 1)
+	server, _ := f.target(t)
+	assert.Equal(t, []string{server}, st.Views[0].Spokes)
+	assert.Equal(t, []string{"hub-a", "hub-c"}, st.Views[0].Silent, "declared, no record there; hub-b just published")
+	require.Len(t, st.Conditions, 1)
+	assert.Equal(t, "True", st.Conditions[0].Status)
+
+	obj, err := dyn.Resource(multihub.HubMembershipGVR).Namespace(test.FakeArgoCDNamespace).Get(t.Context(), multihub.HubMembershipName, metav1.GetOptions{})
+	require.NoError(t, err)
+	members, _, _ := unstructured.NestedSlice(obj.Object, "spec", "members")
+	assert.Len(t, members, 3, "spec untouched")
+}
+
+func TestMultihubMembershipStatusIsWrittenOnlyOnChange(t *testing.T) {
+	f, dyn := statusFixture(t, threeActive)
+	f.ctrl.multihubHeartbeat(t.Context())
+	f.ctrl.multihubHeartbeat(t.Context())
+	f.ctrl.multihubHeartbeat(t.Context())
+	assert.Equal(t, 1, statusUpdates(dyn), "an unchanged view isn't rewritten")
+}
+
+func TestMultihubMembershipStatusShowsARejectedVersion(t *testing.T) {
+	f, dyn := statusFixture(t, threeActive)
+	bad := hubMembership(t, threeActive)
+	require.NoError(t, unstructured.SetNestedField(bad.Object, "0s", "spec", "refreshPeriod"))
+	_, err := dyn.Resource(multihub.HubMembershipGVR).Namespace(test.FakeArgoCDNamespace).Update(t.Context(), bad, metav1.UpdateOptions{})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return f.ctrl.multihubMembership.LastError() != nil }, 10*time.Second, 20*time.Millisecond)
+
+	f.ctrl.multihubHeartbeat(t.Context())
+
+	st, ok := membershipStatus(t, dyn)
+	require.True(t, ok)
+	require.Len(t, st.Conditions, 1)
+	assert.Equal(t, "False", st.Conditions[0].Status)
+	assert.Contains(t, st.Conditions[0].Message, "refreshPeriod")
+	assert.Equal(t, 3, st.ActiveMembers, "the last valid membership is still in force")
+}
+
+func TestMultihubNoMembershipStatusWithoutAMembership(t *testing.T) {
+	ctrl, dyn := ownStateController(t, nil, "")
+	time.Sleep(300 * time.Millisecond)
+	ctrl.multihubHeartbeat(t.Context())
+	assert.Zero(t, statusUpdates(dyn))
 }
