@@ -2925,3 +2925,23 @@ func TestMultihubNoMembershipStatusWithoutAMembership(t *testing.T) {
 	ctrl.multihubHeartbeat(t.Context())
 	assert.Zero(t, statusUpdates(dyn))
 }
+
+// Found live: a restarted hub's first heartbeat ran before its Lease cache
+// had synced, saw no spoke, and wrote "0 members, quorum 0" for 30s. While
+// no destination it published on has a ready cache, it writes nothing.
+func TestMultihubMembershipStatusWaitsForTheLeaseCache(t *testing.T) {
+	app := pinTestApp()
+	f := newMultihubPinFixture(t, &fakeData{apps: []runtime.Object{app, &defaultProj}}, app)
+	dyn := withMembership(t, f, threeActive)
+	t.Cleanup(f.ctrl.multihub.StopWatches)
+
+	f.ctrl.multihubHeartbeat(t.Context()) // the cache is only starting now
+
+	assert.Zero(t, statusUpdates(dyn), "nothing written before the cache is ready")
+	server, _ := f.target(t)
+	require.Eventually(t, func() bool { _, ok := f.ctrl.multihub.HubRecords(server); return ok }, 10*time.Second, 20*time.Millisecond)
+	f.ctrl.multihubHeartbeat(t.Context())
+	st, ok := membershipStatus(t, dyn)
+	require.True(t, ok)
+	assert.Equal(t, 3, st.ActiveMembers)
+}
