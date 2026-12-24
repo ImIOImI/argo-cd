@@ -8,7 +8,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
-  refreshPeriod: 90s
+  refreshPeriod: 0s
   forgetAfter: 0
   members:
     - selector:
