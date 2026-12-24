@@ -1,0 +1,14 @@
+hub-a Succeeded startedAt=2026-12-24T14:19:53Z finishedAt=2026-12-24T14:23:54Z by=lab-manual-sync rev=c4db439 info=multihub=taken over from hub-a op-pending=False | successfully synced (all tasks run)
+hub-b Succeeded startedAt=2026-12-24T14:19:53Z finishedAt=2026-12-24T14:23:54Z by=lab-manual-sync rev=c4db439 info=multihub=taken over from hub-a op-pending=False | successfully synced (all tasks run)
+hub-c Succeeded startedAt=2026-11-29T16:09:45Z finishedAt=2026-11-29T16:10:00Z by=auto rev=e8babe5  op-pending=False | successfully synced (all tasks run)
+lease holder=- gen=73 renew=2026-12-24T14:23:54.161722Z
+mirror hub=hub-b gen=73 running=False phase=Succeeded startedAt=2026-12-24T14:19:53Z | successfully synced (all tasks run)
+hook jobs:
+lab-presync-4d60719-presync-1798121586   2026-12-24T14:13:07Z   1
+lab-presync-4d60719-presync-1798121619   2026-12-24T14:13:39Z   1
+lab-presync-4d60719-presync-1798121653   2026-12-24T14:14:14Z   1
+lab-presync-4d60719-presync-1798121700   2026-12-24T14:15:01Z   1
+lab-presync-4d60719-presync-1798121731   2026-12-24T14:15:32Z   1
+lab-presync-4d60719-presync-1798121761   2026-12-24T14:16:02Z   1
+lab-presync-c4db439-presync-1798121832   2026-12-24T14:17:13Z   1
+lab-presync-c4db439-presync-1798121993   2026-12-24T14:21:29Z   1

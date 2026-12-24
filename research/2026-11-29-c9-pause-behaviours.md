@@ -146,7 +146,10 @@ Raw data: [data/2026-11-29-c9-pause-behaviours](data/2026-11-29-c9-pause-behavio
    When hub-a came back it resumed, and the hook Job of that attempt was
    created a second time (16:01:06, then 16:04:14). The cause of the
    re-creation wasn't verified. A fix could mirror before the first pass
-   runs anything. This is separate from the pause.
+   runs anything. This is separate from the pause. *Fixed 2026-12-24, and
+   the re-creation explained (the sync engine re-runs an unrecorded
+   `BeforeHookCreation` hook): see
+   [2026-12-24-c3-first-pass-mirror.md](2026-12-24-c3-first-pass-mirror.md).*
 2. **A parent needs `allowEmpty`** (or another child) to prune its last
    child. That's stock Argo CD behavior, but it matters for "remove the app
    from Git" workflows.

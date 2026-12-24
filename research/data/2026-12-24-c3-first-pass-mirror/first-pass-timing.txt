@@ -1,0 +1,34 @@
+== run 1
+14:13:06.582 sync requested on hub-a
+14:13:08.515 mirror: running, hub=hub-a startedAt=2026-12-24T14:13:06Z, hook recorded=False
+14:13:11.784 mirror records the hook
+14:13:21.037 done
+== run 2
+14:13:39.097 sync requested on hub-a
+14:13:41.061 mirror: running, hub=hub-a startedAt=2026-12-24T14:13:39Z, hook recorded=False
+14:13:41.489 hook job seen: lab-presync-4d60719-presync-1798121619 created 2026-12-24T14:13:39Z
+14:13:42.018 mirror records the hook
+14:13:42.118 done
+== run 3
+14:14:13.329 sync requested on hub-a
+14:14:15.004 mirror: running, hub=hub-a startedAt=2026-12-24T14:14:13Z, hook recorded=False
+14:14:16.231 mirror records the hook
+14:14:28.074 done
+== run 4
+14:15:00.593 sync requested on hub-a
+14:15:00.813 mirror: running, hub=hub-a startedAt=2026-12-24T14:15:00Z, hook recorded=False
+14:15:01.740 hook job seen: lab-presync-4d60719-presync-1798121700 created 2026-12-24T14:15:01Z
+14:15:03.271 mirror records the hook
+14:15:03.371 done
+== run 5
+14:15:31.678 sync requested on hub-a
+14:15:31.955 mirror: running, hub=hub-a startedAt=2026-12-24T14:15:31Z, hook recorded=False
+14:15:33.127 hook job seen: lab-presync-4d60719-presync-1798121731 created 2026-12-24T14:15:32Z
+14:15:34.316 mirror records the hook
+14:15:34.417 done
+== run 6
+14:16:01.579 sync requested on hub-a
+14:16:01.817 mirror: running, hub=hub-a startedAt=2026-12-24T14:16:01Z, hook recorded=False
+14:16:02.931 hook job seen: lab-presync-4d60719-presync-1798121761 created 2026-12-24T14:16:02Z
+14:16:04.460 mirror records the hook
+14:16:04.560 done

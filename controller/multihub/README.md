@@ -18,13 +18,17 @@ Implemented so far:
   Git get one pin per source (`multihub.argoproj.io/pinned-revisions`),
   each advancing independently.
 - **C3, takeover:** the lease holder mirrors its operation state onto the
-  same Lease after every pass. If it dies, another hub claims the running
+  same Lease when a new operation starts (before its first pass) and after
+  every pass. If it dies, another hub claims the running
   operation once the lease expires and resumes **the same operation** (same
   `startedAt`, initiator and per-resource progress), so a running hook is
   adopted, not run again. A hub that comes back with a stale copy of that
   operation follows the other hub's state instead of resuming it. A hub that
   sees another hub's live lease schedules a refresh for when it expires, so
-  the takeover doesn't wait for a periodic refresh.
+  the takeover doesn't wait for a periodic refresh. One exception: a hook
+  created in a pass that the dying hub didn't finish isn't recorded yet, so
+  the taker runs it again (stock sync-engine behavior, about a 1.5s window
+  per pass with a hook; see research/2026-12-24-c3-first-pass-mirror.md).
 - **C5, coordinated rollback:** a user's full sync to a revision other than
   the app's `targetRevision` (Argo's Rollback is one) records an
   **override** on the Lease before syncing. While it exists, every hub's

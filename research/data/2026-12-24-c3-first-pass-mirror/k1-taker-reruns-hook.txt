@@ -1,0 +1,15 @@
+14:23:56
+lab-presync-4d60719-presync-1798121731   2026-12-24T14:15:32Z   1
+lab-presync-4d60719-presync-1798121761   2026-12-24T14:16:02Z   1
+lab-presync-c4db439-presync-1798121832   2026-12-24T14:17:13Z   1
+lab-presync-c4db439-presync-1798121993   2026-12-24T14:21:29Z   1
+job uid=5c877008-780e-4e76-8eae-04b20f2db6a1 created=2026-12-24T14:21:29Z completed=2026-12-24T14:23:46Z
+lab-presync-c4db439-presync-1798121993-98cfg   2026-12-24T14:21:29Z   Succeeded
+14:19:54 Requesting app refresh caused by object update
+14:20:54 Tasks (dry-run)
+14:20:54 Requesting app refresh caused by object update
+14:20:54 Requesting app refresh caused by object update
+14:20:56 Updating operation state. phase: Running -> Running, message: 'one or more tasks are running' -> 'waiting for deletion of hook batch/Job/lab-presync-c
+14:20:56 Resuming in-progress operation. phase: Running, message: waiting for deletion of hook batch/Job/lab-presync-c4db439-presync-1798121993
+14:20:56 Tasks (dry-run)
+14:20:56 Updating operation state. phase: Running -> Running, message: 'waiting for deletion of hook batch/Job/lab-presync-c4db439-presync-1798121993' -> 'one 

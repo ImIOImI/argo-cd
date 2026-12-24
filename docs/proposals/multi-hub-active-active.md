@@ -177,6 +177,13 @@ each pass. When the lease expires, another hub acquires it with a new
 Same `revision` + `startedAt` gives the same hook names, so running hooks are
 adopted, not run again.
 
+*Follow-up (2026-12-24):* a new operation is now mirrored before its first
+pass too, so a hub dying inside that pass no longer strands the operation.
+A hook created in a pass the dying hub didn't finish is still run again by
+the taker, because the sync engine sees no result for it. Stock Argo CD has
+the same window; see
+[research/2026-12-24-c3-first-pass-mirror.md](../../research/2026-12-24-c3-first-pass-mirror.md).
+
 ### C4. Render-hash divergence
 After manifest generation, each hub records a hash of the normalized target
 manifests at the pinned revision. If the hashes differ (non-deterministic
