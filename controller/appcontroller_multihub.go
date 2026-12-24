@@ -1009,16 +1009,22 @@ func (ctrl *ApplicationController) multihubWriteMembershipStatus(ctx context.Con
 		Spokes:     spokes, Now: now, LiveWindow: multihubLiveWindow,
 	}, prev)
 
-	// Compare as stored (JSON), so empty and absent lists are the same.
+	// Compare both through the typed form, as JSON: empty and absent lists
+	// are the same, and so are the API server's int64 numbers and JSON's
+	// float64 ones.
 	b, err := json.Marshal(status)
 	if err != nil {
 		return
 	}
-	var next map[string]any
-	if err := json.Unmarshal(b, &next); err != nil {
+	var normalized multihub.MembershipStatus
+	if err := json.Unmarshal(b, &normalized); err != nil {
 		return
 	}
-	if old, ok := obj.Object["status"]; ok && reflect.DeepEqual(old, next) {
+	if prev != nil && reflect.DeepEqual(*prev, normalized) {
+		return
+	}
+	var next map[string]any
+	if err := json.Unmarshal(b, &next); err != nil {
 		return
 	}
 	obj.Object["status"] = next
