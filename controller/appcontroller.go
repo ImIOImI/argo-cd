@@ -1858,6 +1858,11 @@ func (ctrl *ApplicationController) processRequestedAppOperation(app *appv1.Appli
 			}
 		}
 		ctrl.setOperationState(ctx, app, state)
+		if multihubGen != 0 {
+			// Before the first pass, which may create hooks: a hub dying
+			// inside it then leaves this operation for another to take over.
+			ctrl.multihubMirror(ctx, app, multihubGen, state)
+		}
 		logCtx.Infof("Initialized new operation: %v", *app.Operation)
 	}
 	ts.AddCheckpoint("initial_operation_stage_ms")
