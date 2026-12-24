@@ -1,0 +1,12 @@
+== hub-a writes since start
+  2026-12-24T04:13:54Z {'active': 3, 'hub': 'hub-a', 'quorum': 2, 'state': 'active', 'views': 1}
+  2026-12-24T04:14:27Z {'active': 3, 'hub': 'hub-a', 'quorum': 2, 'state': 'active', 'views': 1}
+  2026-12-24T04:14:57Z {'active': 3, 'hub': 'hub-a', 'quorum': 2, 'state': 'active', 'views': 1}
+  2026-12-24T04:15:29Z {'active': 3, 'hub': 'hub-a', 'quorum': 2, 'state': 'active', 'views': 1}
+  2026-12-24T04:16:02Z {'active': 3, 'hub': 'hub-a', 'quorum': 2, 'state': 'active', 'views': 1}
+== hub-b writes since start
+  2026-12-24T04:15:02Z {'active': 3, 'hub': 'hub-b', 'quorum': 2, 'state': 'active', 'views': 1}
+  2026-12-24T04:15:33Z {'active': 3, 'hub': 'hub-b', 'quorum': 2, 'state': 'active', 'views': 1}
+  2026-12-24T04:16:06Z {'active': 3, 'hub': 'hub-b', 'quorum': 2, 'state': 'active', 'views': 1}
+== hub-c writes since start
+  2026-12-24T04:16:12Z {'active': 3, 'hub': 'hub-c', 'quorum': 2, 'state': 'active', 'views': 1}

@@ -1,0 +1,13 @@
+at 04:37:43
+== hub-a
+hub-a   active   3     2     7
+  Valid=True InForce 2026-12-24T04:36:48Z 
+  view: spokes=spoke-control-plane:6443 active=['hub-a', 'hub-b', 'hub-c'] watching=[] silent=[] quorum=2
+== hub-b
+hub-b   active   3     2     7
+  Valid=True InForce 2026-12-24T04:36:34Z 
+  view: spokes=spoke-control-plane:6443 active=['hub-a', 'hub-b', 'hub-c'] watching=[] silent=[] quorum=2
+== hub-c
+hub-c   active   3     2     7
+  Valid=True InForce 2026-12-24T04:36:33Z 
+  view: spokes=spoke-control-plane:6443 active=['hub-a', 'hub-b', 'hub-c'] watching=[] silent=[] quorum=2

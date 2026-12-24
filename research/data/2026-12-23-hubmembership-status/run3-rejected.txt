@@ -1,0 +1,13 @@
+at 04:35:50
+== hub-a
+hub-a   active   3     2     5
+  Valid=False Rejected 2026-12-24T04:35:45Z the latest HubMembership was rejected; the last valid one stays in force: hubmembership: refreshPeriod must be more than 0
+  view: spokes=spoke-control-plane:6443 active=['hub-a', 'hub-b', 'hub-c'] watching=[] silent=[] quorum=2
+== hub-b
+hub-b   active   3     2     5
+  Valid=False Rejected 2026-12-24T04:35:30Z the latest HubMembership was rejected; the last valid one stays in force: hubmembership: refreshPeriod must be more than 0
+  view: spokes=spoke-control-plane:6443 active=['hub-a', 'hub-b', 'hub-c'] watching=[] silent=[] quorum=2
+== hub-c
+hub-c   active   3     2     5
+  Valid=False Rejected 2026-12-24T04:35:29Z the latest HubMembership was rejected; the last valid one stays in force: hubmembership: refreshPeriod must be more than 0
+  view: spokes=spoke-control-plane:6443 active=['hub-a', 'hub-b', 'hub-c'] watching=[] silent=[] quorum=2

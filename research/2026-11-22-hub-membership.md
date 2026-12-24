@@ -230,7 +230,8 @@ hook jobs created: 2 (lab, lab-6)
 
 1. **R4**, above.
 2. **`HubMembership` status** isn't written yet, so `kubectl get
-   hubmembership` shows empty columns.
+   hubmembership` shows empty columns. *Done 2026-12-23: see
+   [2026-12-23-hubmembership-status.md](2026-12-23-hubmembership-status.md).*
 3. **Watching and non-member hubs** log their refusals at debug only. A
    per-change info line or Event would make the state visible.
 4. **Voting (C8/C9) and balanced sharing (C7b)** aren't built.

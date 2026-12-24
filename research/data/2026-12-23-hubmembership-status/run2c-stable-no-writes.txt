@@ -1,0 +1,17 @@
+stable window from 2026-12-24T04:32:19Z, 150s:
+hub-a writes: 0
+hub-b writes: 0
+hub-c writes: 0
+at 04:34:54
+== hub-a
+hub-a   active   3     2     4
+  Valid=True InForce 2026-12-24T03:59:58Z 
+  view: spokes=spoke-control-plane:6443 active=['hub-a', 'hub-b', 'hub-c'] watching=[] silent=[] quorum=2
+== hub-b
+hub-b   active   3     2     4
+  Valid=True InForce 2026-12-24T04:01:29Z 
+  view: spokes=spoke-control-plane:6443 active=['hub-a', 'hub-b', 'hub-c'] watching=[] silent=[] quorum=2
+== hub-c
+hub-c   active   3     2     4
+  Valid=True InForce 2026-12-24T04:03:19Z 
+  view: spokes=spoke-control-plane:6443 active=['hub-a', 'hub-b', 'hub-c'] watching=[] silent=[] quorum=2

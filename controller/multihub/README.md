@@ -168,6 +168,35 @@ sum by (hub) (rate(argocd_multihub_lease_decisions_total{event=~"error|release_e
 No per-app labels, to keep cardinality bounded. Per-app detail is in the
 logs and Events.
 
+### HubMembership status
+
+Each hub writes its own view onto its own copy of the HubMembership (status
+subresource, from the 30s heartbeat, only when it changes):
+
+```
+$ kubectl get hubmembership
+NAME      THIS-HUB   STATE    MEMBERS   QUORUM   AGE
+default   hub-a      active   3         2        31d
+```
+
+- `status.hub`: this hub's id and state (`active`, `watching` or
+  `not-a-member`).
+- `status.activeMembers` and `status.quorum` come from the strictest view:
+  the most active members this hub counts on any spoke.
+- `status.conditions[Valid]`: `False` (reason `Rejected`, with the error)
+  when a newer HubMembership was rejected. The last valid one stays in
+  force.
+- `status.views` groups the spokes by what this hub sees there:
+  - the `active` and `watching` hubs and the `quorum`;
+  - `silent`: active members with no hub record from the last 90s, which
+    still count until forgotten;
+  - `error`, if the membership can't be resolved there.
+
+  Usually there is one view. A second one points at the odd spoke.
+- Only spokes the hub could publish its record on in that heartbeat are
+  listed. Nothing is written until a Lease cache is ready, e.g. just after
+  a restart.
+
 ### Pausing an app
 
 Set the annotation on the Application **in Git**, so every hub gets it:

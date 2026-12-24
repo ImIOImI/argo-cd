@@ -388,6 +388,10 @@ stringData:
   declared state.
 - **Bad configuration** (conflicting matches, invalid YAML, an unknown
   state) keeps the last valid membership and warns.
+- **Status:** each hub writes its view onto its own copy (this hub's state,
+  the strictest member count and quorum, a `Valid` condition, and spokes
+  grouped by what they see). *Built 2026-12-23, see
+  [research/2026-12-23-hubmembership-status.md](../../research/2026-12-23-hubmembership-status.md).*
 - **No `argocd-multihub-cm` at all** keeps today's behavior.
 - **Hub records.** Each hub publishes a record on every spoke: id, labels,
   last seen. Membership is resolved from those records, so a hub that dies

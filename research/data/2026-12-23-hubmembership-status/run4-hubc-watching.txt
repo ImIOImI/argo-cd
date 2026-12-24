@@ -1,0 +1,15 @@
+at 04:36:52
+== hub-a
+hub-a   active   2     2     6
+  Valid=True InForce 2026-12-24T04:36:48Z 
+  view: spokes=spoke-control-plane:6443 active=['hub-a', 'hub-b'] watching=['hub-c'] silent=[] quorum=2
+== hub-b
+hub-b   active   2     2     6
+  Valid=True InForce 2026-12-24T04:36:34Z 
+  view: spokes=spoke-control-plane:6443 active=['hub-a', 'hub-b'] watching=['hub-c'] silent=[] quorum=2
+== hub-c
+hub-c   watching   2     2     6
+  Valid=True InForce 2026-12-24T04:36:33Z 
+  view: spokes=spoke-control-plane:6443 active=['hub-a', 'hub-b'] watching=['hub-c'] silent=[] quorum=2
+NAME      THIS-HUB   STATE    MEMBERS   QUORUM   AGE
+default   hub-a      active   2         2        31d

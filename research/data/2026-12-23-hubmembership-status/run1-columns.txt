@@ -1,0 +1,2 @@
+NAME      THIS-HUB   STATE    MEMBERS   QUORUM   AGE
+default   hub-a      active   3         2        31d
