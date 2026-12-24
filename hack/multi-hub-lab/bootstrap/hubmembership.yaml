@@ -11,8 +11,6 @@ spec:
   refreshPeriod: 90s
   forgetAfter: 0
   members:
-    - id: hub-c
-      state: watching
     - selector:
         matchLabels:
           multihub.argoproj.io/role: hub
