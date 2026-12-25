@@ -3030,3 +3030,69 @@ func TestMultihubNewOperationIsMirroredBeforeItsFirstPass(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, patched.Status.OperationState.StartedAt.Equal(&state.StartedAt), "same startedAt: a taker computes the same hook names")
 }
+
+// C5 gap: a user's sync to the commit the branch is at (the C1 pin, which
+// every hub agreed on for the targetRevision) isn't a rollback. It was
+// compared by text with the branch name, so it paused every hub's auto-sync.
+// The commit counts in full, in any case, or as a prefix of 7 or more.
+const multihubBranchSHA = "8f14e45fceea167a5a36dedd4bea2543fd2d7a3c"
+
+func TestMultihubSyncToTheBranchsCommitIsNotARollback(t *testing.T) {
+	for name, rev := range map[string]string{
+		"full":       multihubBranchSHA,
+		"upper case": strings.ToUpper(multihubBranchSHA),
+		"7 chars":    multihubBranchSHA[:7],
+	} {
+		for _, held := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/held=%v", name, held), func(t *testing.T) {
+				f, app := operationFixture(t)
+				f.pinFromHubA(t, multihubBranchSHA, pinT1)
+				app.Operation.Sync.Revision = rev
+				app.Operation.InitiatedBy = v1alpha1.OperationInitiator{Username: "bob"}
+				if held {
+					f.hubAOverride(t, "e264214")
+				}
+
+				f.ctrl.processRequestedAppOperation(app)
+
+				_, ok := f.override(t)
+				assert.False(t, ok, "no hold: none recorded, an earlier one cleared")
+			})
+		}
+	}
+}
+
+// The control: with the branch pinned, a sync to another commit (or a prefix
+// too short to be sure of) is still a rollback.
+func TestMultihubSyncToAnotherCommitIsStillARollback(t *testing.T) {
+	for name, rev := range map[string]string{"older commit": "e264214", "6 chars": multihubBranchSHA[:6]} {
+		t.Run(name, func(t *testing.T) {
+			f, app := operationFixture(t)
+			f.pinFromHubA(t, multihubBranchSHA, pinT1)
+			app.Operation.Sync.Revision = rev
+			app.Operation.InitiatedBy = v1alpha1.OperationInitiator{Username: "bob"}
+
+			f.ctrl.processRequestedAppOperation(app)
+
+			o, ok := f.override(t)
+			require.True(t, ok, "hold recorded")
+			assert.Equal(t, rev, o.Revision)
+		})
+	}
+}
+
+func TestMultihubMultiSourceSyncToTheBranchesCommitsIsNotARollback(t *testing.T) {
+	chart, vals := multihubBranchSHA, "1679091c5a880faf6fb5e6087eb1b2dc4daa3a0f"
+	f, app := msOperationFixture(t, []string{chart[:7], vals})
+	server, key := f.target(t)
+	_, err := f.hubA.AgreeRevisions(t.Context(), server, key, []multihub.Candidate{
+		{Revision: chart, CommitTime: pinT1}, {Revision: vals, CommitTime: pinT1},
+	})
+	require.NoError(t, err)
+	f.hubAOverride(t, "chart0,vals0")
+
+	f.ctrl.processRequestedAppOperation(app)
+
+	_, ok := f.override(t)
+	assert.False(t, ok, "cleared: every source synced to its pinned commit")
+}
