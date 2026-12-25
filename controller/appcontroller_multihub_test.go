@@ -3096,3 +3096,35 @@ func TestMultihubMultiSourceSyncToTheBranchesCommitsIsNotARollback(t *testing.T)
 	_, ok := f.override(t)
 	assert.False(t, ok, "cleared: every source synced to its pinned commit")
 }
+
+// C5 gap 4, pinned: a user's sync to HEAD on hub-b while hub-a's rollback
+// is still running waits for the operation lease and leaves the hold alone.
+// Once hub-a's rollback is done, the sync runs and clears the hold: the
+// last action wins.
+func TestMultihubSyncToHEADDuringARollbackWaitsThenClearsTheHold(t *testing.T) {
+	f, app := operationFixture(t)
+	app.Operation.Sync.Revision = ""
+	app.Operation.InitiatedBy = v1alpha1.OperationInitiator{Username: "bob"}
+	server, key := f.target(t)
+	f.hubAOverride(t, "e264214")
+	_, err := f.hubA.AcquireForOperation(t.Context(), server, key) // hub-a's rollback runs
+	require.NoError(t, err)
+
+	f.ctrl.processRequestedAppOperation(app)
+
+	o, ok := f.override(t)
+	require.True(t, ok, "held while hub-a's rollback runs")
+	assert.Equal(t, "e264214", o.Revision)
+	got, err := f.ctrl.applicationClientset.ArgoprojV1alpha1().Applications(app.Namespace).Get(t.Context(), app.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.NotNil(t, got.Operation, "bob's sync still waits")
+	if got.Status.OperationState != nil {
+		assert.NotEqual(t, synccommon.OperationRunning, got.Status.OperationState.Phase, "and hasn't started")
+	}
+
+	require.NoError(t, f.hubA.Release(t.Context(), server, key)) // rollback done
+	f.ctrl.processRequestedAppOperation(app)
+
+	_, ok = f.override(t)
+	assert.False(t, ok, "cleared by bob's sync, once it ran")
+}
