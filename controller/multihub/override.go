@@ -25,6 +25,10 @@ const (
 	AnnotationOverrideBy       = "multihub.argoproj.io/override-by"
 	AnnotationOverrideAt       = "multihub.argoproj.io/override-at"
 	AnnotationOverrideReason   = "multihub.argoproj.io/override-reason"
+	// AnnotationOverrideAutoSyncOff lists (comma-separated, sorted) the hubs
+	// that saw the app's auto-sync off while this override existed. Such a
+	// hub seeing auto-sync on again clears the override.
+	AnnotationOverrideAutoSyncOff = "multihub.argoproj.io/override-autosync-off"
 )
 
 // Override is a manual pin: automated syncs stand down until it's cleared.
@@ -33,6 +37,8 @@ type Override struct {
 	By       string
 	At       time.Time
 	Reason   string
+	// AutoSyncOff: hubs that saw auto-sync off while it existed, sorted.
+	AutoSyncOff []string
 }
 
 // SetOverride records an override by this hub, replacing any existing one.
@@ -76,6 +82,13 @@ func (c *Coordinator) ClearOverride(ctx context.Context, server string, key Key)
 		return true
 	})
 	return removed, found, err
+}
+
+// NoteAutoSyncOff records that this hub saw the app's auto-sync off while an
+// override exists. added is false if there is no override or this hub was
+// already listed (then nothing is written).
+func (c *Coordinator) NoteAutoSyncOff(ctx context.Context, server string, key Key) (bool, error) {
+	return false, nil // stub (red)
 }
 
 // CurrentOverride reads the override without changing it.

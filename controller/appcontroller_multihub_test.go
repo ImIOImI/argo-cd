@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -3127,4 +3128,91 @@ func TestMultihubSyncToHEADDuringARollbackWaitsThenClearsTheHold(t *testing.T) {
 
 	_, ok = f.override(t)
 	assert.False(t, ok, "cleared by bob's sync, once it ran")
+}
+
+// C5 gap 3 (Troy, 2026-12-25): turning auto-sync back on means the app is
+// ready to sync again, so it clears the hold. A hub counts it as "back on"
+// only if it saw auto-sync off while the hold existed: a hub that hasn't
+// picked up the change from Git yet (still on) keeps standing down.
+func autoSyncHoldFixture(t *testing.T) (*multihubPinFixture, *v1alpha1.Application) {
+	t.Helper()
+	app := newFakeApp() // automated sync policy
+	f := newMultihubPinFixture(t, &fakeData{
+		apps: []runtime.Object{app, &defaultProj},
+		manifestResponses: []*apiclient.ManifestResponse{{
+			Manifests: []string{orphanTestConfigMap}, Namespace: test.FakeDestNamespace, Server: test.FakeClusterURL, Revision: "abc123",
+		}},
+		managedLiveObjs: map[kube.ResourceKey]*unstructured.Unstructured{},
+	}, app)
+	f.lookup["abc123"] = pinT1
+	f.hubAOverride(t, "e264214")
+	t.Cleanup(f.ctrl.multihub.StopWatches)
+	return f, app
+}
+
+func (f *multihubPinFixture) autoSyncOnce(t *testing.T, app *v1alpha1.Application) {
+	t.Helper()
+	status := v1alpha1.SyncStatus{Status: v1alpha1.SyncStatusCodeOutOfSync, Revision: "abc123"}
+	res := []v1alpha1.ResourceStatus{{Name: "guestbook", Kind: kube.DeploymentKind, Status: v1alpha1.SyncStatusCodeOutOfSync}}
+	f.ctrl.autoSync(t.Context(), app, &status, res, true)
+}
+
+func TestMultihubTurningAutoSyncBackOnClearsTheHold(t *testing.T) {
+	f, app := autoSyncHoldFixture(t)
+	off := app.DeepCopy()
+	off.Spec.SyncPolicy.Automated = nil
+
+	// hub-b sees auto-sync off (until its Lease cache is up, it can't tell)
+	require.Eventually(t, func() bool {
+		f.autoSyncOnce(t, off)
+		o, ok := f.override(t)
+		return ok && slices.Contains(o.AutoSyncOff, "hub-b")
+	}, 10*time.Second, 20*time.Millisecond, "hub-b listed as having seen auto-sync off")
+	got, err := f.ctrl.applicationClientset.ArgoprojV1alpha1().Applications(app.Namespace).Get(t.Context(), app.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Nil(t, got.Operation, "nothing synced while off")
+
+	hook := captureLogs(t)
+	f.autoSyncOnce(t, app) // back on
+
+	_, ok := f.override(t)
+	assert.False(t, ok, "hold cleared")
+	entries := multihubEntries(hook, string(multihub.EventOverrideCleared))
+	require.Len(t, entries, 1)
+	assert.Contains(t, entries[0].Message, "auto-sync")
+	got, err = f.ctrl.applicationClientset.ArgoprojV1alpha1().Applications(app.Namespace).Get(t.Context(), app.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.NotNil(t, got.Operation, "and auto-sync runs")
+	assert.True(t, got.Operation.InitiatedBy.Automated)
+}
+
+// The control: only a hub that saw auto-sync off counts. hub-a did; hub-b
+// never did (its copy still has auto-sync on), so hub-b keeps standing down.
+func TestMultihubAutoSyncOnElsewhereDoesntClearTheHold(t *testing.T) {
+	f, app := autoSyncHoldFixture(t)
+	server, key := f.target(t)
+	_, err := f.hubA.NoteAutoSyncOff(t.Context(), server, key)
+	require.NoError(t, err)
+
+	f.autoSyncOnce(t, app)
+
+	o, ok := f.override(t)
+	require.True(t, ok, "still held")
+	assert.Equal(t, "e264214", o.Revision)
+	got, err := f.ctrl.applicationClientset.ArgoprojV1alpha1().Applications(app.Namespace).Get(t.Context(), app.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	assert.Nil(t, got.Operation, "auto-sync stood down")
+}
+
+// The hub that records a rollback with auto-sync off (as stock Argo CD
+// requires) lists itself at once, without waiting for its Lease cache.
+func TestMultihubRollbackWithAutoSyncOffListsItsHub(t *testing.T) {
+	f, app := operationFixture(t) // auto-sync off
+	app.Operation.InitiatedBy = v1alpha1.OperationInitiator{Username: "alice"}
+
+	f.ctrl.processRequestedAppOperation(app)
+
+	o, ok := f.override(t)
+	require.True(t, ok)
+	assert.Equal(t, []string{"hub-b"}, o.AutoSyncOff)
 }

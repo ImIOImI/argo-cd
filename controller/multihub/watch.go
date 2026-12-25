@@ -35,6 +35,9 @@ type LeaseView struct {
 	HasPins bool
 	// Votes: each hub's lifecycle vote (C8).
 	Votes map[string]Vote
+	// Override: the C5 hold, if any.
+	Override    Override
+	HasOverride bool
 }
 
 type leaseWatch struct {

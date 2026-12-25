@@ -99,3 +99,74 @@ func TestDisabledCoordinatorOverrideCallsAreNoops(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, ok)
 }
+
+// C5 gap 3: turning auto-sync back on clears the hold. Each hub that saw
+// the app's auto-sync off while the hold exists is listed on it, once.
+func TestNoteAutoSyncOffListsEachHubOnce(t *testing.T) {
+	a, b, _, _ := twoHubs(t)
+	_, err := a.SetOverride(t.Context(), server, key, "e264214", "rollback by alice")
+	require.NoError(t, err)
+
+	added, err := b.NoteAutoSyncOff(t.Context(), server, key)
+	require.NoError(t, err)
+	assert.True(t, added)
+	added, err = b.NoteAutoSyncOff(t.Context(), server, key)
+	require.NoError(t, err)
+	assert.False(t, added, "already listed")
+	added, err = a.NoteAutoSyncOff(t.Context(), server, key)
+	require.NoError(t, err)
+	assert.True(t, added)
+
+	o, ok, err := b.CurrentOverride(t.Context(), server, key)
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.Equal(t, []string{"hub-a", "hub-b"}, o.AutoSyncOff)
+	assert.Equal(t, "e264214", o.Revision, "the hold itself unchanged")
+}
+
+func TestNoteAutoSyncOffWithoutAHoldWritesNothing(t *testing.T) {
+	a, _, spoke, _ := twoHubs(t)
+	_, err := a.AgreeRevision(t.Context(), server, key, cand("aaa111", t1))
+	require.NoError(t, err)
+
+	added, err := a.NoteAutoSyncOff(t.Context(), server, key)
+	require.NoError(t, err)
+	assert.False(t, added)
+	lease, err := spoke.CoordinationV1().Leases(DefaultNamespace).Get(t.Context(), key.LeaseName(), metav1.GetOptions{})
+	require.NoError(t, err)
+	assert.NotContains(t, lease.Annotations, AnnotationOverrideAutoSyncOff)
+}
+
+func TestANewHoldStartsAnEmptyAutoSyncOffList(t *testing.T) {
+	a, b, _, _ := twoHubs(t)
+	_, err := a.SetOverride(t.Context(), server, key, "e264214", "rollback by alice")
+	require.NoError(t, err)
+	added, err := b.NoteAutoSyncOff(t.Context(), server, key)
+	require.NoError(t, err)
+	require.True(t, added)
+
+	_, err = a.SetOverride(t.Context(), server, key, "d4e5f6a", "rollback by carol")
+	require.NoError(t, err)
+
+	o, ok, err := b.CurrentOverride(t.Context(), server, key)
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.Empty(t, o.AutoSyncOff, "hub-b saw auto-sync off for the old hold, not this one")
+}
+
+func TestClearingTheHoldRemovesTheAutoSyncOffList(t *testing.T) {
+	a, b, spoke, _ := twoHubs(t)
+	_, err := a.SetOverride(t.Context(), server, key, "e264214", "rollback by alice")
+	require.NoError(t, err)
+	added, err := b.NoteAutoSyncOff(t.Context(), server, key)
+	require.NoError(t, err)
+	require.True(t, added)
+
+	removed, ok, err := b.ClearOverride(t.Context(), server, key)
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.Equal(t, []string{"hub-b"}, removed.AutoSyncOff)
+	lease, err := spoke.CoordinationV1().Leases(DefaultNamespace).Get(t.Context(), key.LeaseName(), metav1.GetOptions{})
+	require.NoError(t, err)
+	assert.NotContains(t, lease.Annotations, AnnotationOverrideAutoSyncOff)
+}
