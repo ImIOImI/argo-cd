@@ -1,10 +1,10 @@
 # Multi-hub research
 
 Findings from the research spike into running Argo CD application controllers
-active/active on two hubs against the same Applications and spoke clusters.
+active/active on two or more hubs against the same Applications and spoke clusters.
 
 - **Design:** [docs/proposals/multi-hub-active-active.md](../docs/proposals/multi-hub-active-active.md)
-- **Lab:** [hack/multi-hub-lab](../hack/multi-hub-lab) (kind: hub-a, hub-b, spoke)
+- **Lab:** [hack/multi-hub-lab](../hack/multi-hub-lab) (kind: hub-a, hub-b, spoke; hub-c from 2026-11-22)
 
 ## Log
 

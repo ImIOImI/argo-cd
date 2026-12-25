@@ -145,11 +145,16 @@ Raw data: `readd.txt`, `git-add.txt`, `git-add-root-refreshes.txt` in
 ## Gaps
 
 1. **Definition changes** (fingerprint votes) are recorded but not
-   compared. That's C9.
+   compared. That's C9. *Built the same day: see
+   [2026-11-29-c9-divergence.md](2026-11-29-c9-divergence.md).*
 2. **Pruning through Git isn't exercised here.** The lab's root has
    `prune: false`, so removing an app from Git never deletes it. Removal was
    tested by deleting Applications directly. An ApplicationSet that deletes
    its apps goes through the same deletion path, but that hasn't been run.
+   *Pruning through Git was run in the C9 follow-up, with a parent app that
+   prunes (`lab-parent`): see
+   [2026-11-29-c9-pause-behaviours.md](2026-11-29-c9-pause-behaviours.md).
+   An ApplicationSet still hasn't been.*
 3. **The re-check is per app, not per generator.** If many apps disagree at
    once (a large ApplicationSet change seen by one hub first), each app
    schedules its own re-check of the same generator. Refreshes of the same

@@ -228,10 +228,14 @@ hook jobs created: 2 (lab, lab-6)
 
 ## Known gaps
 
-1. **R4**, above.
+1. **R4**, above. *Explained 2026-11-28 (an upstream bug, fixed in the fork): see
+   [2026-11-28-r4-skipped-hooks.md](2026-11-28-r4-skipped-hooks.md).*
 2. **`HubMembership` status** isn't written yet, so `kubectl get
    hubmembership` shows empty columns. *Done 2026-12-23: see
    [2026-12-23-hubmembership-status.md](2026-12-23-hubmembership-status.md).*
 3. **Watching and non-member hubs** log their refusals at debug only. A
    per-change info line or Event would make the state visible.
-4. **Voting (C8/C9) and balanced sharing (C7b)** aren't built.
+4. **Voting (C8/C9) and balanced sharing (C7b)** aren't built. *Built
+   2026-11-28/29: see [2026-11-28-balanced-sharing.md](2026-11-28-balanced-sharing.md),
+   [2026-11-29-c8-lifecycle.md](2026-11-29-c8-lifecycle.md) and
+   [2026-11-29-c9-divergence.md](2026-11-29-c9-divergence.md).*

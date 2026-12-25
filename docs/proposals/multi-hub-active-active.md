@@ -9,7 +9,7 @@ reviewers:
 approvers:
   - TBD
 creation-date: 2026-11-14
-last-updated: 2026-11-14
+last-updated: 2026-12-25
 ---
 
 # Multi-hub active/active Argo CD
@@ -33,7 +33,7 @@ replacement next to it and then turning the old one off.
 3. Migrate hubs safely: bring up the new hub, prove it agrees with the old
    one, remove the old one.
 4. Share the work. Two hubs do about one hub's worth of reconciliation
-   between them, not two. Each hub refreshes a given app about half as
+   between them, not two (with N hubs, each does about 1/N). Each hub refreshes a given app about half as
    often, while together the app is refreshed as often as a single hub
    would. (Added 2026-11-21; see C7.)
 
@@ -113,7 +113,7 @@ different things** or **acting twice**. The code paths behind this:
 ## Design: coordinate through the spoke
 
 One `SyncCoordination` object per Application lives **on the destination
-cluster** (`argocd-coordination` namespace). Both hubs already need write
+cluster** (`argocd-coordination` namespace). Every hub already needs write
 access there. The spoke's API server, backed by etcd, gives linearizable
 compare-and-swap through `resourceVersion`, so:
 
@@ -147,6 +147,15 @@ status:
     hub-a: {hash: sha256:..., argocdVersion: v3.6.1}
     hub-b: {hash: sha256:..., argocdVersion: v3.6.1}
 ```
+
+*As built:* there is no `SyncCoordination` CRD. Each app has a
+`coordination.k8s.io` **Lease** named `<installationID>.<instance>` (hashed
+if that doesn't fit) in `argocd-coordination` on its spoke. The Lease's holder and renew time are
+the operation lease (C2), and `leaseTransitions` is the fencing generation.
+The pins (C1), the operation mirror (C3), the override (C5) and the per-hub
+votes (C8, C9) are annotations on the same Lease. Each hub also publishes a
+`hub.<id>` Lease on every spoke (id, labels, last seen), which membership is
+resolved from. The `renders` part is C4, not built yet.
 
 ### C1. Revision agreement (fixes F1, F2)
 Hook point: right after `CompareAppState` in `processAppRefreshQueueItem`.
@@ -192,6 +201,8 @@ lease holder may sync, and the other hub raises a condition instead of
 self-healing. This also works as a **migration pre-flight**: a new hub lists
 every app it would render differently before it touches anything.
 
+*Status: not built yet.*
+
 ### C5. Coordinated manual operations (fixes F6)
 `Rollback` and sync-to-revision set `pinnedRevisions` with `override: true`
 on the spoke. Every hub then honors the override until it's cleared by a
@@ -210,6 +221,8 @@ hub clears it. See
 Only the hub that ran an operation sends its notifications. For
 health-change notifications, a separate lease per app decides which hub
 sends.
+
+*Status: not built yet.*
 
 ### C7. Shared refresh: refresh once, share the result
 
@@ -302,7 +315,9 @@ from Git), that hub doesn't delete it. Instead:
 4. **Down hubs block deletion.** A hub that is down counts as not agreeing,
    so deletions wait for it until an operator removes it from membership.
 
-Not built yet.
+*The four steps above are the original proposal. As built, "every member
+hub" became a quorum of the active hubs ("Membership and voting" below),
+and arrival needs a quorum too.*
 
 ### Membership and voting (decided 2026-11-21/22)
 
@@ -465,7 +480,25 @@ See [research/2026-11-29-c9-pause-behaviours.md](../../research/2026-11-29-c9-pa
 6. **C7**, shared refresh, measured as E11. *Status: done; each hub does
    54–58% of its unshared refresh work, and failover needs no step. See
    [research/2026-11-21-c7-shared-refresh.md](../../research/2026-11-21-c7-shared-refresh.md).*
-   Then C8 and C9, then C4 and C6.
+7. **Three hubs, then membership.** *Status: done.* hub-c joined with no
+   new code ([three hubs](../../research/2026-11-22-three-hubs.md)); a
+   `HubMembership` CRD declares the members
+   ([hub membership](../../research/2026-11-22-hub-membership.md)); C7b
+   balances refreshes across three hubs
+   ([balanced sharing](../../research/2026-11-28-balanced-sharing.md)).
+8. **Multi-source apps** get pins, shared refresh and the override. *Status:
+   done, see [multi-source](../../research/2026-11-28-multi-source.md).*
+9. **C8** and **C9**. *Status: done, see
+   [C8](../../research/2026-11-29-c8-lifecycle.md),
+   [C9](../../research/2026-11-29-c9-divergence.md) and the
+   [pause follow-up](../../research/2026-11-29-c9-pause-behaviours.md).*
+10. **HubMembership status.** *Status: done, see
+    [HubMembership status](../../research/2026-12-23-hubmembership-status.md).*
+11. **C3 first-pass mirror.** *Status: done, see
+    [first-pass mirror](../../research/2026-12-24-c3-first-pass-mirror.md).*
+12. **Next:** the C5 rollback gaps, then C6, C4 and
+    [issue #1](https://github.com/ImIOImI/argo-cd/issues/1)
+    (change-triggered refreshes, measured first).
 
 Keep all coordination logic in a new `controller/multihub` package behind an
 interface, with small calls into the controller. That keeps the rebase onto
@@ -476,13 +509,18 @@ would need.
 
 - Coordination object granularity: one per app is simple, but a large
   multi-tenant spoke could have thousands. Alternatives are one per
-  (spoke, appset) or a sharded set of Leases.
+  (spoke, appset) or a sharded set of Leases. *As built: one Lease per app,
+  plus one hub record per hub. Not measured at scale yet.*
 - Apps that deploy to the hub's own cluster (`in-cluster`): the coordination
   object lives on that hub, which is fine because it can't outlive it.
 - Multi-source apps: pin each source on its own, or pin the set as one
-  vector? The set as one vector is likely the better choice.
+  vector? The set as one vector is likely the better choice. *Settled
+  2026-11-28: one pin per source, each advancing on its own; the override
+  is recorded at the joined revisions. See
+  [multi-source](../../research/2026-11-28-multi-source.md).*
 - What should a hub do while the spoke is unreachable for coordination but
   still reachable for reads? Proposed: keep computing status, never write.
-- RBAC: hubs need write access to `SyncCoordination` on every spoke. That's
+- RBAC: hubs need write access to the coordination Leases (and read
+  access to the other hubs' records) on every spoke. That's
   covered by the existing cluster-admin-style credentials, but needs explicit
   rules under impersonation.
