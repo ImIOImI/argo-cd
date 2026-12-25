@@ -502,7 +502,7 @@ func (ctrl *ApplicationController) multihubApplyOverride(ctx context.Context, ap
 	if who == "" {
 		who = "unknown user"
 	}
-	rev, toTarget := multihubOperationRevision(app, op.Sync)
+	rev, toTarget := multihubOperationRevision(app, op.Sync, ctrl.multihubPinnedRevisions(ctx, server, key, app))
 	target := multihubTargetRevision(app)
 	if toTarget {
 		removed, ok, err := ctrl.multihub.ClearOverride(ctx, server, key)
@@ -1184,13 +1184,20 @@ func (ctrl *ApplicationController) multihubRepoCommitTimeFor(repoClientset apicl
 
 // multihubOperationRevision is what a sync operation syncs to (multi-source:
 // the per-source revisions joined), and whether that is each source's own
-// targetRevision (no revision, the targetRevision, or HEAD for an empty one).
-func multihubOperationRevision(app *appv1.Application, sync *appv1.SyncOperation) (string, bool) {
-	toTarget := func(rev, target string) bool {
-		return rev == "" || rev == target || (target == "" && rev == "HEAD")
+// targetRevision (no revision, the targetRevision, HEAD for an empty one, or
+// the commit pinned for it: pinned holds one per source, or nil).
+func multihubOperationRevision(app *appv1.Application, sync *appv1.SyncOperation, pinned []string) (string, bool) {
+	pinnedAt := func(i int) string {
+		if i < len(pinned) {
+			return pinned[i]
+		}
+		return ""
+	}
+	toTarget := func(rev, target, pin string) bool {
+		return rev == "" || rev == target || (target == "" && rev == "HEAD") || multihubSameCommit(rev, pin)
 	}
 	if !app.Spec.HasMultipleSources() {
-		return sync.Revision, toTarget(sync.Revision, app.Spec.GetSource().TargetRevision)
+		return sync.Revision, toTarget(sync.Revision, app.Spec.GetSource().TargetRevision, pinnedAt(0))
 	}
 	if len(sync.Revisions) == 0 {
 		return "", true
@@ -1201,11 +1208,50 @@ func multihubOperationRevision(app *appv1.Application, sync *appv1.SyncOperation
 		if i < len(sync.Revisions) {
 			r = sync.Revisions[i]
 		}
-		if !toTarget(r, src.TargetRevision) {
+		if !toTarget(r, src.TargetRevision, pinnedAt(i)) {
 			all = false
 		}
 	}
 	return strings.Join(sync.Revisions, ","), all
+}
+
+// multihubSameCommit reports whether rev names the commit sha: the whole
+// SHA in any case, or a prefix of at least 7 hex digits (as git shortens
+// them). An empty sha matches nothing.
+func multihubSameCommit(rev, sha string) bool {
+	rev, sha = strings.ToLower(rev), strings.ToLower(sha)
+	if sha == "" || len(rev) < 7 || !strings.HasPrefix(sha, rev) {
+		return false
+	}
+	for _, c := range rev {
+		if !strings.ContainsRune("0123456789abcdef", c) {
+			return false
+		}
+	}
+	return true
+}
+
+// multihubPinnedRevisions are the commits every hub agreed on for the app's
+// targetRevision(s) (C1), one per source, or nil if there are none or they
+// can't be read. Then a sync to a SHA is told apart from the branch by name
+// only, which errs towards recording a hold.
+func (ctrl *ApplicationController) multihubPinnedRevisions(ctx context.Context, server string, key multihub.Key, app *appv1.Application) []string {
+	if app.Spec.HasMultipleSources() {
+		pins, ok, err := ctrl.multihub.CurrentPins(ctx, server, key)
+		if err != nil || !ok {
+			return nil
+		}
+		out := make([]string, len(pins))
+		for i, p := range pins {
+			out[i] = p.Revision
+		}
+		return out
+	}
+	p, ok, err := ctrl.multihub.CurrentPin(ctx, server, key)
+	if err != nil || !ok {
+		return nil
+	}
+	return []string{p.Revision}
 }
 
 // multihubTargetRevision describes the app's target revision(s) for messages.
