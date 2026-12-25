@@ -3172,6 +3172,8 @@ func (ctrl *ApplicationController) autoSync(ctx context.Context, app *appv1.Appl
 		logCtx.Debug("Finished auto sync")
 	}()
 	if app.Spec.SyncPolicy == nil || !app.Spec.SyncPolicy.IsAutomatedSyncEnabled() {
+		// multihub (C5): turning auto-sync back on later clears a hold.
+		ctrl.multihubNoteAutoSyncOff(ctx, app)
 		return nil, 0
 	}
 

@@ -75,6 +75,7 @@ func (c *Coordinator) Cached(server string, key Key) (LeaseView, bool) {
 	v.Refresh, v.HasRefresh = RefreshRecordOf(lease)
 	v.Pin, v.HasPin = pinOf(lease)
 	v.Votes, _ = VotesOf(lease)
+	v.Override, v.HasOverride = overrideOf(lease.Annotations)
 	if stored := decodePins(lease.Annotations[AnnotationPinnedRevisions]); len(stored) > 0 {
 		v.Pins, v.HasPins = pinsOf(stored), true
 	}

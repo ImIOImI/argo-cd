@@ -524,9 +524,48 @@ func (ctrl *ApplicationController) multihubApplyOverride(ctx context.Context, ap
 		return fmt.Errorf("multihub: could not record the override for this sync to %s, so other hubs would revert it: %w", rev, err)
 	}
 	ctrl.multihubReportOverride(ctx, app, multihub.EventOverrideSet, o, fmt.Sprintf(
-		"multihub: override to %s recorded (%s); automated syncs are paused on every hub until a sync to %s",
+		"multihub: override to %s recorded (%s); automated syncs are paused on every hub until a sync to %s, or until auto-sync is turned back on",
 		o.Revision, o.Reason, orHEAD(target)))
+	if app.Spec.SyncPolicy == nil || !app.Spec.SyncPolicy.IsAutomatedSyncEnabled() {
+		// Listed at once, so turning auto-sync back on here clears it even
+		// before this hub's Lease cache sees the hold.
+		if _, err := ctrl.multihub.NoteAutoSyncOff(ctx, server, key); err != nil {
+			d := multihub.Decision{Event: multihub.EventError, Reason: err.Error()}
+			ctrl.multihubReport(ctx, app, multihub.PathOverride, d, "multihub: could not note that auto-sync is off: "+err.Error())
+		}
+	}
 	return nil
+}
+
+// multihubNoteAutoSyncOff lists this hub on the app's hold, if there is one,
+// as having seen auto-sync off (C5): this hub seeing it on again then means
+// it was turned back on, which clears the hold. Read from the Lease cache:
+// with no cache yet, it's noted on a later refresh.
+func (ctrl *ApplicationController) multihubNoteAutoSyncOff(ctx context.Context, app *appv1.Application) {
+	if !ctrl.multihub.Enabled() {
+		return
+	}
+	server, key, err := ctrl.multihubTarget(ctx, app)
+	if err != nil {
+		return
+	}
+	v, ok := ctrl.multihub.Cached(server, key)
+	if !ok || !v.HasOverride || slices.Contains(v.Override.AutoSyncOff, ctrl.multihub.HubID()) {
+		return
+	}
+	added, err := ctrl.multihub.NoteAutoSyncOff(ctx, server, key)
+	if err != nil {
+		d := multihub.Decision{Event: multihub.EventError, Reason: err.Error()}
+		ctrl.multihubReport(ctx, app, multihub.PathOverride, d, "multihub: could not note that auto-sync is off: "+err.Error())
+		return
+	}
+	if added {
+		log.WithFields(applog.GetAppLogFields(app)).WithFields(log.Fields{
+			"multihub.hub":               ctrl.multihub.HubID(),
+			"multihub.path":              multihub.PathOverride,
+			"multihub.override_revision": v.Override.Revision,
+		}).Infof("multihub: auto-sync is off here while the override to %s is in place; turning it back on resumes automated syncs", v.Override.Revision)
+	}
 }
 
 func orHEAD(rev string) string {
@@ -586,8 +625,24 @@ func (ctrl *ApplicationController) multihubOverridden(ctx context.Context, app *
 	if !ok {
 		return false
 	}
+	if hub := ctrl.multihub.HubID(); slices.Contains(o.AutoSyncOff, hub) {
+		// This hub saw auto-sync off while the hold existed, and sees it on
+		// now: it was turned back on, so the app is ready to sync again.
+		removed, found, err := ctrl.multihub.ClearOverride(ctx, server, key)
+		if err != nil {
+			d := multihub.Decision{Event: multihub.EventError, Reason: err.Error()}
+			ctrl.multihubReport(ctx, app, multihub.PathAutoSync, d, "Skipping auto-sync: could not clear the multihub override: "+err.Error())
+			return true
+		}
+		if found {
+			ctrl.multihubReportOverride(ctx, app, multihub.EventOverrideCleared, removed, fmt.Sprintf(
+				"multihub: override to %s (%s, set by %s) cleared: auto-sync was turned back on (seen by %s); automated syncs resume on every hub",
+				removed.Revision, removed.Reason, removed.By, hub))
+		}
+		return false
+	}
 	ctrl.multihubReportOverride(ctx, app, multihub.EventOverridden, o, fmt.Sprintf(
-		"Skipping auto-sync: override to %s in place (%s, recorded by %s); sync to %s on any hub to resume automated syncs",
+		"Skipping auto-sync: override to %s in place (%s, recorded by %s); sync to %s on any hub, or turn auto-sync off and on again, to resume automated syncs",
 		o.Revision, o.Reason, o.By, orHEAD(multihubTargetRevision(app))))
 	return true
 }

@@ -14,6 +14,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -56,6 +58,7 @@ func (c *Coordinator) SetOverride(ctx context.Context, server string, key Key, r
 		a[AnnotationOverrideBy] = o.By
 		a[AnnotationOverrideAt] = o.At.UTC().Format(time.RFC3339Nano)
 		a[AnnotationOverrideReason] = o.Reason
+		delete(a, AnnotationOverrideAutoSyncOff) // a new hold: nobody has seen auto-sync off for it yet
 		return true
 	})
 	if err != nil {
@@ -76,7 +79,7 @@ func (c *Coordinator) ClearOverride(ctx context.Context, server string, key Key)
 		if !found {
 			return false
 		}
-		for _, k := range []string{AnnotationOverrideRevision, AnnotationOverrideBy, AnnotationOverrideAt, AnnotationOverrideReason} {
+		for _, k := range []string{AnnotationOverrideRevision, AnnotationOverrideBy, AnnotationOverrideAt, AnnotationOverrideReason, AnnotationOverrideAutoSyncOff} {
 			delete(a, k)
 		}
 		return true
@@ -88,7 +91,26 @@ func (c *Coordinator) ClearOverride(ctx context.Context, server string, key Key)
 // override exists. added is false if there is no override or this hub was
 // already listed (then nothing is written).
 func (c *Coordinator) NoteAutoSyncOff(ctx context.Context, server string, key Key) (bool, error) {
-	return false, nil // stub (red)
+	if c == nil {
+		return false, nil
+	}
+	var added bool
+	err := c.updateLeaseAnnotations(ctx, server, key, false, func(a map[string]string) bool {
+		added = false
+		o, ok := overrideOf(a)
+		if !ok || slices.Contains(o.AutoSyncOff, c.cfg.HubID) {
+			return false
+		}
+		hubs := append(o.AutoSyncOff, c.cfg.HubID)
+		slices.Sort(hubs)
+		a[AnnotationOverrideAutoSyncOff] = strings.Join(hubs, ",")
+		added = true
+		return true
+	})
+	if err != nil {
+		return false, err
+	}
+	return added, nil
 }
 
 // CurrentOverride reads the override without changing it.
@@ -168,5 +190,9 @@ func overrideOf(a map[string]string) (Override, bool) {
 		return Override{}, false
 	}
 	at, _ := parseTime(a[AnnotationOverrideAt])
-	return Override{Revision: rev, By: a[AnnotationOverrideBy], At: at, Reason: a[AnnotationOverrideReason]}, true
+	o := Override{Revision: rev, By: a[AnnotationOverrideBy], At: at, Reason: a[AnnotationOverrideReason]}
+	if raw := a[AnnotationOverrideAutoSyncOff]; raw != "" {
+		o.AutoSyncOff = strings.Split(raw, ",")
+	}
+	return o, true
 }
